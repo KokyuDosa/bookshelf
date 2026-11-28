@@ -56,7 +56,8 @@ bookshelf tags                         # your genres, with how many books each
 - The exit status is 0 when you own a match, 1 when you don't and 2 for an invalid ISBN, so
   scripts can use it.
 - **Genres (tags):** `--tag` keeps only books with that genre; repeat it to need several. On its
-  own it lists the whole genre in A-to-Z order (by line, then series and volume, then title).
+  own it lists the whole genre in the website's A-to-Z order: a product line's books together,
+  each series in volume order, and a leading "The", "A" or "An" ignored.
   - Case, accents and a plural don't matter: `--tag "graphic novels"` finds Graphic Novel.
   - A name that isn't one of your genres gets suggestions: `No genre called 'sci'. Did you mean:
     Science Fiction, Computer Science, Science?`
@@ -485,6 +486,9 @@ Step 3 happens even when there's nothing new to publish, so `publish` also tells
 *last* deploy got through. Checking needs the GitHub CLI (`gh`), logged in; without it,
 `publish` says so and you check the Actions tab yourself.
 
+If there's nothing new but an earlier publish committed without pushing (`--no-push`, or a push
+that failed), `publish` offers to push those commits now.
+
 | Option | Does |
 | --- | --- |
 | `--yes` | don't ask before committing, and retry a failed deploy without asking |
@@ -540,9 +544,10 @@ $env:BOOKSHELF_CONTACT = "you@example.com"                                      
 
 ### Updating bookshelf
 
-When you get a new version of the code (a zip to unzip over the project, say):
+When you get a new version of the code (a patch to apply or a zip to unzip, say):
 
 ```powershell
+python -m pip install -e ".[dev]"   # picks up new modules and tools (safe to repeat)
 pytest                   # everything should pass
 bookshelf migrate        # upgrades the database if the new version needs it; backs it up first
 bookshelf rekey          # only when the update notes say so: recomputes matching keys
@@ -556,6 +561,21 @@ bookshelf publish
 does nothing. The everyday commands (`add`, `scan`, `edit`, `search`, `publish` and the rest)
 refuse to run on an out-of-date database and tell you to migrate. `import` doesn't check, so
 migrate before importing.
+
+### Checking code changes
+
+If you change the code yourself, run the same checks GitHub runs before it deploys:
+
+```powershell
+ruff check .             # likely bugs and style; `ruff check . --fix` repairs most
+ruff format .            # lays the code out consistently
+pyright                  # types (the same checker as VS Code's Pylance)
+pytest                   # every test
+```
+
+The commands live in `src\bookshelf\commands\`, one file per group: `add` (add, scan),
+`edit` (show, edit, edit-many), `find` (search, tags), `importing` (import, review), `site`
+(export, publish) and `upkeep` (init, migrate, seed, snapshot, enrich, rekey).
 
 ### Backups
 
@@ -580,6 +600,8 @@ migrate before importing.
 | `data\imports\` | exports, corrections (they can hold prices), reject lists | no |
 | `config\mappings\` | import mappings | yes |
 | `site\` | the website; `site\data\` holds the published list | yes |
+| `src\bookshelf\` | the program (`commands\` holds the commands) | yes |
+| `tests\` | the tests `pytest` runs | yes |
 | `schema\` | database migrations | yes |
 | `docs\` | this guide (`usage.md`) and the record of design decisions (`decisions.md`) | yes |
 
@@ -598,8 +620,9 @@ migrate before importing.
 | --- | --- |
 | `bookshelf` isn't recognized | the virtual environment isn't active: run `.venv\Scripts\Activate.ps1` |
 | "run 'bookshelf migrate'" | the code is newer than your database: run `bookshelf migrate` |
+| "newer than this copy of bookshelf knows" | the database was upgraded by newer code: update the code (`git pull`) |
 | `edit #56` does nothing | `#` starts a PowerShell comment: write `edit 56` |
-| "Nothing to publish" | the website already shows this collection |
+| "Nothing to publish" | the website already shows this collection (it also offers to push commits left unpushed) |
 | The website hasn't changed after publishing | run `bookshelf publish --check`: it says whether the last deploy failed and can retry it. If it got through, reload; your phone may show the old page for a few minutes |
 | "Couldn't check the deploy" | `gh` isn't logged in: run `gh auth login` |
 | A scanner types digits but nothing happens | it isn't sending Enter: turn on its Enter (CR) suffix |
