@@ -25,3 +25,10 @@ def db(db_path):
 def seeded(db):
     seed(db)
     return db
+
+
+@pytest.fixture
+def seeded_path(db_path, seeded):
+    """The sample books, saved, for code that opens the database file itself."""
+    seeded.commit()
+    return db_path

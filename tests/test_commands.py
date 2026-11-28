@@ -145,12 +145,6 @@ def test_old_schema_is_refused(tmp_path, capsys):
 # ---------------------------------------------------------------- search
 
 
-@pytest.fixture
-def seeded_path(db_path, seeded):
-    seeded.commit()
-    return db_path
-
-
 @pytest.mark.parametrize(
     ("query", "code", "expect"),
     [

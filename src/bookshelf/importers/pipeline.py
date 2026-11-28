@@ -204,13 +204,20 @@ def _write_row(
         same_isbn = (
             mapped.book.isbn
             and conn.execute(
-                "SELECT book_id FROM books WHERE isbn13 = ?", (mapped.book.isbn,)
+                "SELECT book_id, title, removed_on FROM books WHERE isbn13 = ?",
+                (mapped.book.isbn,),
             ).fetchone()
         )
         if same_isbn:  # a book already here, e.g. added by hand: only fill its gaps
             book_id = same_isbn[0]
             update_book(conn, book_id, mapped.book, "fill")
             report.updated += 1
+            if same_isbn[2]:  # filled, but it stays removed: say so rather than look re-added
+                report.notes.append(
+                    f"row {mapped.key}: ISBN of book {book_id} ({same_isbn[1]}), which you "
+                    f"marked removed on {same_isbn[2]}; it stays removed "
+                    f"(bookshelf edit {book_id} --restore to bring it back)"
+                )
         else:
             candidates = find_by_natural_key(conn, mapped.book)
             book_id = add_book(conn, mapped.book)

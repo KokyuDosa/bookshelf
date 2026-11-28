@@ -48,6 +48,8 @@ def publish(
     new_json = paths["books.json"].read_text("utf-8")
     if old_json == new_json:
         say("Nothing to publish: the website already shows this collection.")
+        if push:
+            _push_waiting(repo, confirm, say)
         return False
     change = summarize_changes(old_json, new_json)
     summary = (
@@ -87,6 +89,24 @@ def publish(
             raise PublishError(f"committed, but git push failed: {pushed.stderr.strip()}")
         say("Pushed. GitHub rebuilds the site in a minute or two.")
     return True
+
+
+def _push_waiting(repo: Path, confirm: Callable[[str], bool], say: Callable[[str], None]) -> None:
+    """Push commits made here but never pushed (publish --no-push, or a push that failed);
+    without this, "Nothing to publish" would leave them waiting forever."""
+    waiting = _git(repo, "rev-list", "--count", "@{u}..HEAD")
+    count = int(waiting.stdout.strip() or 0) if waiting.returncode == 0 else 0
+    if not count:
+        return
+    what = "1 commit" if count == 1 else f"{count} commits"
+    verb = "isn't" if count == 1 else "aren't"
+    if not confirm(f"{what} on this computer {verb} on GitHub yet. Push now?"):
+        say("Not pushed. Push later with: git push")
+        return
+    pushed = _git(repo, "push")
+    if pushed.returncode != 0:
+        raise PublishError(f"git push failed: {pushed.stderr.strip()}")
+    say(f"Pushed {what}. GitHub rebuilds the site in a minute or two.")
 
 
 def pushed_commit(repo: Path) -> tuple[str | None, bool]:

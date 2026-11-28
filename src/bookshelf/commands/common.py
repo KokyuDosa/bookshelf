@@ -44,6 +44,13 @@ def open_db(path: Path) -> sqlite3.Connection | None:
     conn = connect(path)
     version = conn.execute("PRAGMA user_version").fetchone()[0]
     latest = migrations.discover()[-1][0]
+    if version > latest:
+        conn.close()
+        fail(
+            f"Your database is at schema version {version}, newer than this copy of bookshelf "
+            f"knows ({latest}). Update the code (git pull, or the latest zip), then try again."
+        )
+        return None
     if version < latest:
         conn.close()
         fail(
