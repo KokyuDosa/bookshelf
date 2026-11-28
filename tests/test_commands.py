@@ -8,9 +8,9 @@ from contextlib import closing
 
 import pytest
 
-from bookshelf import cli_books
 from bookshelf.catalog import NewBook, add_book
 from bookshelf.cli import main
+from bookshelf.commands import common
 from bookshelf.db import connect
 from bookshelf.openlibrary import OpenLibrary
 from bookshelf.publish import publish
@@ -22,8 +22,8 @@ def ol_answers(monkeypatch):
     """Replace the network: queue answers for Open Library and see the requests made."""
     http = FakeHTTP()
     monkeypatch.setattr(
-        cli_books,
-        "OpenLibrary",
+        common,
+        "open_library",
         lambda conn: OpenLibrary(
             conn, fetch=http, contact="", sleep=lambda s: None, clock=lambda: 0.0
         ),

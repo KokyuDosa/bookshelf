@@ -5,7 +5,7 @@ import subprocess
 
 import pytest
 
-from bookshelf import cli_books
+from bookshelf.commands import site
 from bookshelf.deploy import DeployCheck, Outcome, report
 from bookshelf.publish import pushed_commit
 
@@ -208,8 +208,8 @@ def wired(monkeypatch):
 
     def use(gh):
         holder["gh"] = gh
-        monkeypatch.setattr(cli_books, "gh_runner", lambda repo: gh)
-        monkeypatch.setattr(cli_books, "pushed_commit", lambda repo: (SHA, False))
+        monkeypatch.setattr(site, "gh_runner", lambda repo: gh)
+        monkeypatch.setattr(site, "pushed_commit", lambda repo: (SHA, False))
         real = DeployCheck.__init__
 
         def fast(self, gh, say=print, **kw):
@@ -225,7 +225,7 @@ def test_check_deploy_live(wired, capsys):
     wired(
         FakeGH(views=[view("completed", "success")], pages="https://kokyudosa.github.io/bookshelf/")
     )
-    assert cli_books.check_deploy(retry=lambda q: True) == 0
+    assert site.check_deploy(retry=lambda q: True) == 0
     assert (
         "The website is up to date: https://kokyudosa.github.io/bookshelf/"
         in capsys.readouterr().out
@@ -253,7 +253,7 @@ def test_check_deploy_failed_then_retry_succeeds(wired, capsys):
         )
     )
     asked = []
-    assert cli_books.check_deploy(retry=lambda q: asked.append(q) or True) == 0
+    assert site.check_deploy(retry=lambda q: asked.append(q) or True) == 0
     out = capsys.readouterr().out
     assert asked == ["Try the deploy again?"]
     assert "The deploy failed" in out and "Trying the deploy again…" in out and "up to date" in out
@@ -262,13 +262,13 @@ def test_check_deploy_failed_then_retry_succeeds(wired, capsys):
 
 def test_check_deploy_failed_and_declined(wired, capsys):
     wired(FakeGH(views=[view("completed", "failure")]))
-    assert cli_books.check_deploy(retry=lambda q: False) == 1
+    assert site.check_deploy(retry=lambda q: False) == 1
     assert "still shows the previous version" in capsys.readouterr().out
 
 
 def test_check_deploy_without_gh(monkeypatch, capsys):
-    monkeypatch.setattr(cli_books, "gh_runner", lambda repo: None)
-    assert cli_books.check_deploy(retry=lambda q: True) == 0
+    monkeypatch.setattr(site, "gh_runner", lambda repo: None)
+    assert site.check_deploy(retry=lambda q: True) == 0
     assert "the GitHub CLI (gh) isn't installed" in capsys.readouterr().out
 
 
@@ -279,14 +279,14 @@ def test_check_deploy_ctrl_c(wired, monkeypatch, capsys):
         raise KeyboardInterrupt
 
     monkeypatch.setattr(DeployCheck, "check", interrupted)
-    assert cli_books.check_deploy(retry=lambda q: True) == 0
+    assert site.check_deploy(retry=lambda q: True) == 0
     assert "Stopped waiting; GitHub carries on" in capsys.readouterr().out
 
 
 def test_publish_check_and_no_wait_options(monkeypatch, db_path, capsys):
     calls = []
-    monkeypatch.setattr(cli_books, "check_deploy", lambda retry: calls.append("check") or 0)
-    monkeypatch.setattr(cli_books, "publish", lambda *a, **k: calls.append("publish") or False)
+    monkeypatch.setattr(site, "check_deploy", lambda retry: calls.append("check") or 0)
+    monkeypatch.setattr(site, "publish", lambda *a, **k: calls.append("publish") or False)
     from bookshelf.cli import main
 
     assert main(["--db", str(db_path), "publish", "--check"]) == 0

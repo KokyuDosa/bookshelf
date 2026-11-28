@@ -5,9 +5,9 @@ from contextlib import closing
 
 import pytest
 
-from bookshelf import cli_books
 from bookshelf.catalog import NewBook, add_book
 from bookshelf.cli import main
+from bookshelf.commands import common
 from bookshelf.db import connect
 from bookshelf.genres import GenreMatcher, load_aliases, matcher_for
 from bookshelf.openlibrary import Found, parse
@@ -209,7 +209,7 @@ def test_scan_command_series_and_no_genres(db_path, monkeypatch, capsys):
         def lookup(self, isbn):
             return KAIJU.get(isbn)
 
-    monkeypatch.setattr(cli_books, "OpenLibrary", FakeOL)
+    monkeypatch.setattr(common, "open_library", FakeOL)
     with closing(connect(db_path)) as conn, conn:
         add_book(conn, NewBook(title="Old", tags=["Science Fiction"]))
     monkeypatch.setattr(builtins, "input", typing("9781974725984", "9780061474095", "5"))
@@ -242,7 +242,7 @@ def fake_ol(monkeypatch):
         def lookup(self, isbn):
             return KAIJU.get(isbn)
 
-    monkeypatch.setattr(cli_books, "OpenLibrary", FakeOL)
+    monkeypatch.setattr(common, "open_library", FakeOL)
 
 
 def test_add_suggests_genres(db_path, fake_ol, capsys):

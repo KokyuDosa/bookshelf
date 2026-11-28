@@ -6,9 +6,9 @@ from contextlib import closing
 
 import pytest
 
-from bookshelf import cli_books
 from bookshelf.catalog import Credit, NewBook, add_book
 from bookshelf.cli import main
+from bookshelf.commands import common
 from bookshelf.db import connect
 from bookshelf.export import public_books
 from bookshelf.isbn import canonical_barcode, clean_scan
@@ -295,7 +295,7 @@ def test_scan_command_uses_open_library(db_path, monkeypatch, capsys):
         def lookup(self, isbn):
             return KNOWN.get(isbn)
 
-    monkeypatch.setattr(cli_books, "OpenLibrary", FakeOL)
+    monkeypatch.setattr(common, "open_library", FakeOL)
     monkeypatch.setattr(builtins, "input", typing(PHB))
     assert run(db_path, "scan", "--quiet") == 0
     assert "Added #1  Player's Handbook" in capsys.readouterr().out
