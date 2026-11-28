@@ -108,4 +108,5 @@ def test_helpers():
         {"xyz": []},
     )
     assert [b["id"] for b in with_genres(books, ["Math", "Biographies"])] == [1]
-    assert [b["id"] for b in browse_order(books)] == [2, 1, 3]  # no line first, like the website
+    # like the website: "A", then the line "Alpha", then "B" (lines sort among titles)
+    assert [b["id"] for b in browse_order(books)] == [2, 3, 1]

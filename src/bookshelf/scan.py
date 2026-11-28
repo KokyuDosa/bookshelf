@@ -10,18 +10,28 @@ import sqlite3
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from bookshelf.catalog import Credit, NewBook, add_book, find_by_natural_key
-from bookshelf.entry import find_owned
+from bookshelf.catalog import Credit, NewBook, add_book, add_flag, find_by_natural_key
+from bookshelf.entry import book_from_lookup, find_owned, find_removed, free_ol_key, removed_note
 from bookshelf.genres import GenreMatcher
 from bookshelf.importers.mapping import parse_volume, split_volume
-from bookshelf.isbn import InvalidISBN, canonical_barcode, clean_scan, looks_like_isbn, to_isbn13
+from bookshelf.isbn import InvalidISBN, classify_code, looks_like_isbn, to_isbn13
 from bookshelf.normalize import normalize_text
 from bookshelf.openlibrary import Found, LookupFailed
+from bookshelf.search import label
 
 HELP = (
     "Scan a barcode (or type an ISBN) and press Enter.  "
     "u = undo the last one, + = another copy of the book just scanned, q = finish"
 )
+
+
+def _reason(text: str) -> str:
+    """Why a code shaped like an ISBN isn't one: "bad check digit"."""
+    try:
+        to_isbn13(text)
+    except InvalidISBN as exc:
+        return exc.reason.replace("_", " ")
+    return "not an ISBN"
 
 
 @dataclass
@@ -51,10 +61,6 @@ class Counts:
         if self.already:
             bits.append(f"{self.already} you already had")
         return "Done: " + ", ".join(bits) + "."
-
-
-def _label(row: sqlite3.Row) -> str:
-    return "; ".join(p for p in (row["line"], row["series"], row["title"]) if p)
 
 
 class Session:
@@ -112,16 +118,14 @@ class Session:
         if command in ("?", "h", "help"):
             return self.say(HELP)
 
-        code = canonical_barcode(text)  # also drops a scanned price add-on
-        try:
-            isbn = to_isbn13(code if code and code[:3] in ("978", "979") else clean_scan(text))
-        except InvalidISBN as exc:
-            if code:
-                return self._barcode(code)
+        code = classify_code(text)
+        if code is None:
             if looks_like_isbn(text):
-                return self._warn(f"{text} isn't a valid ISBN ({exc.reason.replace('_', ' ')}).")
+                return self._warn(f"{text} isn't a valid ISBN ({_reason(text)}).")
             return self._warn(f"{text!r} isn't a barcode or an ISBN (? lists the commands).")
-        self._isbn(isbn)
+        if code.kind == "barcode":
+            return self._barcode(code.value)
+        return self._isbn(code.value)
 
     # ------------------------------------------------------------ scans
 
@@ -132,30 +136,16 @@ class Session:
             if barcode:
                 self._attach_barcode(owned["book_id"], barcode)
             return
-        removed = self.conn.execute(
-            "SELECT book_id, title, removed_on FROM books WHERE isbn13 = ?", (isbn13,)
-        ).fetchone()
+        removed = find_removed(self.conn, isbn13)
         if removed:
-            return self._warn(
-                f"That's book #{removed['book_id']} ({removed['title']}), marked removed on "
-                f"{removed['removed_on']}. To bring it back: "
-                f"bookshelf edit {removed['book_id']} --restore"
-            )
+            return self._warn(removed_note(removed))
 
         asked = self.lookup is not None
         found = self._lookup(isbn13)
         if found:
-            book = NewBook(
-                title=found.title,
-                subtitle=found.subtitle,
-                credits=[Credit(a) for a in found.authors],
-                publisher=found.publisher,
-                pub_year=found.pub_year,
-                pages=found.pages,
-                cover_url=found.cover_url,
-                ol_edition_key=found.ol_edition_key,
-            )
-            suggested = self.genres.suggest(found.subjects) if self.genres else []
+            book = book_from_lookup(found)
+            have = self.defaults.tags
+            suggested = self.genres.new_genres(found.subjects, have) if self.genres else []
         else:
             suggested = []
             if asked and self.lookup is not None:
@@ -180,7 +170,9 @@ class Session:
         if owned:
             self.counts.already += 1
             self.last_seen = None
-            listed = "; ".join(f"#{r['book_id']} {_label(r)}" for r in owned)
+            listed = "; ".join(
+                f"#{r['book_id']} {label(r['line'], r['series'], r['title'])}" for r in owned
+            )
             return self.say(
                 f"{self.bell}  Already have {len(owned)} books with that barcode: {listed}"
             )
@@ -247,37 +239,30 @@ class Session:
         suggested: genres matched from Open Library's subjects, added to the session's tags."""
         d = self.defaults
         book.shelf, book.line, book.condition, book.format = d.shelf, d.line, d.condition, d.format
-        given = {normalize_text(t) for t in d.tags}
-        suggested = [g for g in suggested if normalize_text(g) not in given]
         book.tags = [*d.tags, *suggested]
         if d.series:
             self._place_in_series(book)
         if d.hidden:
             book.is_public = False
-        if (
-            book.ol_edition_key
-            and self.conn.execute(
-                "SELECT 1 FROM books WHERE ol_edition_key = ?", (book.ol_edition_key,)
-            ).fetchone()
-        ):
-            book.ol_edition_key = None  # another of your books already holds that record
+        free_ol_key(self.conn, book)
         with self.conn:
             duplicates = [] if placeholder else find_by_natural_key(self.conn, book)
             book_id = add_book(self.conn, book)
             if placeholder:
-                self._flag(
+                add_flag(
+                    self.conn,
                     book_id,
-                    None,
                     "needs_details",
                     f"scanned {self.today()}; give it a title, then: bookshelf edit {book_id} "
                     '--title "..." --public',
                 )
             elif duplicates:
-                self._flag(
+                add_flag(
+                    self.conn,
                     book_id,
-                    duplicates[0],
                     "possible_duplicate",
                     f"scanned; resembles book {duplicates[0]}",
+                    candidate=duplicates[0],
                 )
         self.counts.added += 1
         self.counts.later += placeholder
@@ -311,18 +296,12 @@ class Session:
                 f"{self.bell}  Careful: this looks like book #{duplicates[0]}. Type u if it's the same."
             )
 
-    def _flag(self, book_id: int, other: int | None, reason: str, details: str) -> None:
-        self.conn.execute(
-            "INSERT INTO review_flags (book_id, candidate_book_id, reason, details) VALUES (?, ?, ?, ?)",
-            (book_id, other, reason, details),
-        )
-
     def _already(self, row: sqlite3.Row) -> None:
         self.counts.already += 1
         self.last_seen = row["book_id"]
         copies = f"{row['copies']} {'copy' if row['copies'] == 1 else 'copies'}"
         self.say(
-            f"{self.bell}  Already have #{row['book_id']} {_label(row)} ({copies}). "
+            f"{self.bell}  Already have #{row['book_id']} {label(row['line'], row['series'], row['title'])} ({copies}). "
             "Type + if this is another copy."
         )
 

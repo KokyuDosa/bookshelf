@@ -8,7 +8,7 @@ from pathlib import Path
 
 from bookshelf.catalog import Credit, NewBook
 from bookshelf.isbn import InvalidISBN, canonical_barcode, to_isbn13
-from bookshelf.normalize import normalize_text
+from bookshelf.normalize import YEAR, YEAR_PATTERN, normalize_text
 
 ORDINALS = {
     "first": "1st",
@@ -71,9 +71,8 @@ NAME_PARTICLES = {"de", "da", "del", "der", "di", "du", "la", "le", "van", "von"
 
 # "Harper & Brothers, 1954" or "MacMillan, New York, 1968": the year and city aren't the name
 PUBLISHER_TAIL = re.compile(
-    r"^(?P<name>.+?)(?:,\s*(?P<place>[^,\d]+?))?,\s*(?P<year>1[4-9]\d\d|20\d\d)\.?$"
+    rf"^(?P<name>.+?)(?:,\s*(?P<place>[^,\d]+?))?,\s*(?P<year>{YEAR_PATTERN})\.?$"
 )
-YEAR = re.compile(r"(?<!\d)(1[4-9]\d\d|20\d\d)(?!\d)")
 MONTH = re.compile(
     r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\.?(?=\s|$|[,;])",
     re.IGNORECASE,

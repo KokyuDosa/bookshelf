@@ -8,7 +8,6 @@ only to Open Library, in that header.
 
 import json
 import os
-import re
 import sqlite3
 import time
 import urllib.error
@@ -16,10 +15,11 @@ import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from bookshelf.normalize import YEAR
+
 API = "https://openlibrary.org/api/books?bibkeys=ISBN:{isbn}&format=json&jscmd=data"
 APP = "bookshelf/0.3 (+https://github.com/KokyuDosa/bookshelf)"
 RETRY_STATUSES = {429, 500, 502, 503, 504}
-YEAR = re.compile(r"(?<!\d)(1[4-9]\d\d|20\d\d)(?!\d)")  # "c1974" has no \b before the 1
 
 
 class LookupFailed(Exception):

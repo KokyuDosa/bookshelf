@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from bookshelf import migrations
-from bookshelf.catalog import add_book, find_by_natural_key, update_book
+from bookshelf.catalog import add_book, add_flag, find_by_natural_key, update_book
 from bookshelf.importers.mapping import (
     OPTIONAL_FIELDS,
     MappedRow,
@@ -150,18 +150,21 @@ def _unchanged(
     return _filled(json.loads(old_raw_json), columns) == _filled(raw.cells, columns)
 
 
-def _flag(conn, run_id, book_id, reason, details, candidate=None) -> bool:
+def _flag(
+    conn: sqlite3.Connection,
+    run_id: int,
+    book_id: int,
+    reason: str,
+    details: str,
+    candidate: int | None = None,
+) -> bool:
     """Add a review flag unless this book already has one for this reason, open or resolved,
     so a re-import never re-raises something you've already dealt with. True if added."""
     exists = conn.execute(
         "SELECT 1 FROM review_flags WHERE book_id = ? AND reason = ?", (book_id, reason)
     ).fetchone()
     if not exists:
-        conn.execute(
-            "INSERT INTO review_flags (run_id, book_id, candidate_book_id, reason, details) "
-            "VALUES (?, ?, ?, ?, ?)",
-            (run_id, book_id, candidate, reason, details),
-        )
+        add_flag(conn, book_id, reason, details, candidate=candidate, run_id=run_id)
     return not exists
 
 

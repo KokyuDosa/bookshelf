@@ -11,6 +11,7 @@ import sqlite3
 from pathlib import Path
 
 from bookshelf.normalize import normalize_text
+from bookshelf.search import browse_order
 
 EXPORT_VERSION = 1
 PUBLIC_FIELDS = (
@@ -179,14 +180,7 @@ def books_csv(conn: sqlite3.Connection) -> str:
         ]
     )
     rows = public_books(conn)
-    rows.sort(
-        key=lambda b: (
-            normalize_text(b.get("line", "")),
-            normalize_text(b.get("series", "")),
-            b.get("volume", 0),
-            b["key"],
-        )
-    )
+    rows = browse_order(rows)  # the website's A-to-Z order
     for b in rows:
         writer.writerow(
             [

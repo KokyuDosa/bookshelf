@@ -9,6 +9,7 @@ from bookshelf.db import connect
 from bookshelf.importers.mapping import Mapping
 from bookshelf.importers.pipeline import format_report, import_file, load_corrections
 from bookshelf.paths import PROJECT_ROOT
+from bookshelf.search import label
 
 MAPPINGS_DIR = PROJECT_ROOT / "config" / "mappings"
 
@@ -62,14 +63,15 @@ def cmd_review(args: argparse.Namespace) -> int:
             )
             return 0 if done else 1
         rows = conn.execute(
-            "SELECT f.flag_id, b.title, s.name AS series, f.reason, f.details "
+            "SELECT f.flag_id, b.title, pl.name AS line, s.name AS series, f.reason, f.details "
             "FROM review_flags f JOIN books b USING (book_id) LEFT JOIN series s USING (series_id) "
+            "LEFT JOIN product_lines pl USING (line_id) "
             "WHERE f.resolved_at IS NULL ORDER BY f.reason, b.sort_title"
         ).fetchall()
     if not rows:
         print("Nothing to review.")
     for r in rows:
-        title = f"{r['series']}; {r['title']}" if r["series"] else r["title"]
+        title = label(r["line"], r["series"], r["title"])
         print(f"{r['flag_id']:5}  {title[:50]:50}  {r['reason']}: {r['details']}")
     return 0
 

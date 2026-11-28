@@ -4,7 +4,7 @@ import argparse
 import sqlite3
 from contextlib import closing
 
-from bookshelf.catalog import Credit, NewBook, add_book, find_by_natural_key, parse_part
+from bookshelf.catalog import Credit, NewBook, add_book, add_flag, find_by_natural_key, parse_part
 from bookshelf.commands import common
 from bookshelf.commands.common import (
     add_credit_options,
@@ -15,16 +15,13 @@ from bookshelf.commands.common import (
     interactive,
     open_db,
 )
-from bookshelf.entry import find_owned, lookup_code
+from bookshelf.entry import find_owned, find_removed, free_ol_key, lookup_code, removed_note
 from bookshelf.genres import matcher_for
 from bookshelf.importers.mapping import normalize_edition, parse_money_cents, split_volume
-from bookshelf.isbn import InvalidISBN, canonical_barcode, to_isbn13
-from bookshelf.normalize import normalize_text
+from bookshelf.isbn import InvalidISBN, parse_barcode, to_isbn13
 from bookshelf.openlibrary import LookupFailed
 from bookshelf.scan import Defaults, Session
-from bookshelf.search import (
-    describe,
-)
+from bookshelf.search import describe, label
 
 
 def cmd_add(args: argparse.Namespace) -> int:
@@ -37,15 +34,6 @@ def cmd_add(args: argparse.Namespace) -> int:
         return _add(conn, args)
 
 
-def _barcode_arg(raw: str | None) -> str | None:
-    if raw is None:
-        return None
-    code = canonical_barcode(raw)
-    if code is None or code[:3] in ("978", "979"):
-        raise ValueError(f"--barcode {raw!r} isn't a UPC or EAN barcode (an ISBN goes first)")
-    return code
-
-
 def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
     isbn13 = None
     if args.isbn:
@@ -53,18 +41,20 @@ def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
             isbn13 = to_isbn13(args.isbn)
         except InvalidISBN as exc:
             return fail(f"{args.isbn!r} isn't a valid ISBN ({exc.reason.replace('_', ' ')}).")
+        if removed := find_removed(conn, isbn13):
+            return fail(removed_note(removed))
         owned = find_owned(conn, isbn13)
         if owned:
-            label = "; ".join(p for p in (owned["line"], owned["series"], owned["title"]) if p)
+            name = label(owned["line"], owned["series"], owned["title"])
             if args.another_copy:
                 conn.execute(
                     "UPDATE books SET copies = copies + 1 WHERE book_id = ?", (owned["book_id"],)
                 )
                 print(
-                    f"Counted another copy: you now have {copies_text(owned['copies'] + 1)} of {label}."
+                    f"Counted another copy: you now have {copies_text(owned['copies'] + 1)} of {name}."
                 )
             else:
-                print(f"Already in your collection: {label} ({copies_text(owned['copies'])}).")
+                print(f"Already in your collection: {name} ({copies_text(owned['copies'])}).")
                 print("Bought another? Run the same command with --another-copy.")
             return 0
 
@@ -93,7 +83,7 @@ def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
             subtitle=args.subtitle or (found.subtitle if found else None),
             credits=credits,
             isbn=isbn13,
-            barcode=_barcode_arg(args.barcode),
+            barcode=parse_barcode(args.barcode) if args.barcode else None,
             publisher=args.publisher or (found.publisher if found else None),
             pub_year=args.year or (found.pub_year if found else None),
             pages=args.pages or (found.pages if found else None),
@@ -114,13 +104,7 @@ def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         )
     except ValueError as exc:
         return fail(str(exc))
-    if (
-        book.ol_edition_key
-        and conn.execute(
-            "SELECT 1 FROM books WHERE ol_edition_key = ?", (book.ol_edition_key,)
-        ).fetchone()
-    ):
-        book.ol_edition_key = None  # another of your books already holds that Open Library record
+    free_ol_key(conn, book)
     if (
         args.series
         and args.volume is None
@@ -130,9 +114,7 @@ def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
         _, book.series_index, book.title = split  # "Kaiju No. 8, Vol. 3" -> vol. 3
     suggested: list[str] = []
     if found and not args.no_genres:
-        given = {normalize_text(t) for t in book.tags}
-        matcher = matcher_for(conn, book.tags)
-        suggested = [g for g in matcher.suggest(found.subjects) if normalize_text(g) not in given]
+        suggested = matcher_for(conn, book.tags).new_genres(found.subjects, book.tags)
         book.tags += suggested
 
     preview = {
@@ -162,14 +144,12 @@ def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
 
     book_id = add_book(conn, book)
     if duplicates:
-        conn.execute(
-            "INSERT INTO review_flags (book_id, candidate_book_id, reason, details) VALUES (?, ?, ?, ?)",
-            (
-                book_id,
-                duplicates[0],
-                "possible_duplicate",
-                f"added by hand; resembles book {duplicates[0]}",
-            ),
+        add_flag(
+            conn,
+            book_id,
+            "possible_duplicate",
+            f"added by hand; resembles book {duplicates[0]}",
+            candidate=duplicates[0],
         )
     print(f"Added as book #{book_id}. Run 'bookshelf publish' to put it on the website.")
     return 0

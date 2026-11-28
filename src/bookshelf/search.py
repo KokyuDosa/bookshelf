@@ -2,8 +2,8 @@
 
 from dataclasses import dataclass, field
 
-from bookshelf.isbn import InvalidISBN, canonical_barcode, looks_like_isbn, to_isbn13
-from bookshelf.normalize import normalize_text
+from bookshelf.isbn import classify_code, looks_like_isbn
+from bookshelf.normalize import genre_key, normalize_text, sort_key
 
 
 @dataclass
@@ -32,15 +32,12 @@ def search(books: list[dict], query: str) -> Result:
     raw = query.strip()
     if not raw:
         return Result("empty")
-    code = canonical_barcode(raw)  # also drops a scanned price add-on
-    try:
-        isbn = to_isbn13(code if code and code[:3] in ("978", "979") else raw)
-    except InvalidISBN:
-        isbn = None
-    if isbn:
-        return Result("isbn", [b for b in books if b.get("isbn") == isbn], isbn)
+    code = classify_code(raw)
+    if code and code.kind == "isbn":
+        return Result("isbn", [b for b in books if b.get("isbn") == code.value], code.value)
     if code:  # a UPC or store code
-        return Result("barcode", [b for b in books if b.get("barcode") == code], barcode=code)
+        found = [b for b in books if b.get("barcode") == code.value]
+        return Result("barcode", found, barcode=code.value)
     if looks_like_isbn(raw):
         return Result("bad-isbn")
     phrase = normalize_text(raw)
@@ -48,16 +45,22 @@ def search(books: list[dict], query: str) -> Result:
     if not tokens:
         return Result("empty")
     scored = [(s, b) for b in books if (s := _score(b, tokens, phrase))]
-    scored.sort(
-        key=lambda sb: (
-            -sb[0],
-            normalize_text(sb[1].get("line", "")),
-            normalize_text(sb[1].get("series", "")),
-            sb[1].get("volume", 0),
-            sb[1]["key"],
-        )
-    )
+    scored.sort(key=lambda sb: (-sb[0], browse_key(sb[1])))  # best first, then A to Z
     return Result("text", [b for _, b in scored])
+
+
+def label(line: str | None, series: str | None, title: str) -> str:
+    """ "DND 3.5; Player's Handbook": how the terminal names a book in one line."""
+    return "; ".join(p for p in (line, series, title) if p)
+
+
+def browse_key(book: dict) -> tuple[str, str, float, str]:
+    """The website's A-to-Z order (search.js compareBooks): a line's books together, inside it
+    each series in volume order, then titles; a leading "The", "A" or "An" is ignored."""
+    line, series, title = (sort_key(book.get(f) or "") for f in ("line", "series", "title"))
+    group = line or series or title
+    within = (series or title) if line else ""
+    return group, within, book.get("volume") or 0, title
 
 
 def describe(book: dict) -> str:
@@ -89,16 +92,6 @@ def describe(book: dict) -> str:
 # ---------------------------------------------------------------- genres (tags)
 
 
-def _tag_key(name: str) -> str:
-    """Case, accents and a plural ending don't matter: "graphic novels" = "Graphic Novel"."""
-    key = normalize_text(name)
-    if key.endswith("ies") and len(key) > 4:
-        return key[:-3] + "y"
-    if key.endswith("s") and not key.endswith("ss") and len(key) > 3:
-        return key[:-1]
-    return key
-
-
 def genre_counts(books: list[dict]) -> list[tuple[str, int]]:
     """Every genre on these books with its number of books, most used first."""
     counts: dict[str, int] = {}
@@ -114,11 +107,11 @@ def resolve_genres(books: list[dict], wanted: list[str]) -> tuple[list[str], dic
     Returns (found, unknown) where unknown maps each name that matched nothing to the genres
     that look close (containing it, or starting the same way), for a "did you mean" hint.
     """
-    by_key = {_tag_key(name): name for name, _ in genre_counts(books)}
+    by_key = {genre_key(name): name for name, _ in genre_counts(books)}
     found: list[str] = []
     unknown: dict[str, list[str]] = {}
     for name in wanted:
-        hit = by_key.get(_tag_key(name))
+        hit = by_key.get(genre_key(name))
         if hit:
             if hit not in found:
                 found.append(hit)
@@ -132,18 +125,10 @@ def resolve_genres(books: list[dict], wanted: list[str]) -> tuple[list[str], dic
 
 def with_genres(books: list[dict], genres: list[str]) -> list[dict]:
     """Books that have every one of `genres`."""
-    want = {_tag_key(g) for g in genres}
-    return [b for b in books if want <= {_tag_key(t) for t in b.get("tags", [])}]
+    want = {genre_key(g) for g in genres}
+    return [b for b in books if want <= {genre_key(t) for t in b.get("tags", [])}]
 
 
 def browse_order(books: list[dict]) -> list[dict]:
-    """Line, then series and volume, then title: the website's A-to-Z order."""
-    return sorted(
-        books,
-        key=lambda b: (
-            normalize_text(b.get("line", "")),
-            normalize_text(b.get("series", "")) or b["key"],
-            b.get("volume", 0),
-            b["key"],
-        ),
-    )
+    """Books in the website's A-to-Z order."""
+    return sorted(books, key=browse_key)

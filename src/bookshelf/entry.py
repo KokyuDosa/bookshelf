@@ -1,11 +1,12 @@
-"""Helpers behind `bookshelf add` and `bookshelf enrich`."""
+"""Helpers shared by `add`, `scan` and `enrich`: finding a book by ISBN, and turning what
+Open Library knows into a book."""
 
 import sqlite3
 from collections.abc import Callable
 
 from bookshelf.catalog import Credit, NewBook, update_book
 from bookshelf.normalize import normalize_text
-from bookshelf.openlibrary import LookupFailed, OpenLibrary
+from bookshelf.openlibrary import Found, LookupFailed, OpenLibrary
 
 LOOKUPS = {"format": ("formats", "format"), "condition": ("conditions", "condition")}
 
@@ -27,6 +28,47 @@ def find_owned(conn: sqlite3.Connection, isbn13: str) -> sqlite3.Row | None:
         "LEFT JOIN product_lines pl USING (line_id) WHERE b.isbn13 = ?",
         (isbn13,),
     ).fetchone()
+
+
+def find_removed(conn: sqlite3.Connection, isbn13: str) -> sqlite3.Row | None:
+    """A book with this ISBN that you've marked removed. Its ISBN can't be added again."""
+    return conn.execute(
+        "SELECT book_id, title, removed_on FROM books WHERE isbn13 = ? AND removed_on IS NOT NULL",
+        (isbn13,),
+    ).fetchone()
+
+
+def removed_note(row: sqlite3.Row) -> str:
+    return (
+        f"That's book #{row['book_id']} ({row['title']}), marked removed on {row['removed_on']}. "
+        f"To bring it back: bookshelf edit {row['book_id']} --restore"
+    )
+
+
+def book_from_lookup(found: Found) -> NewBook:
+    """A new book filled with what Open Library knows about it."""
+    return NewBook(
+        title=found.title,
+        subtitle=found.subtitle,
+        credits=[Credit(a) for a in found.authors],
+        publisher=found.publisher,
+        pub_year=found.pub_year,
+        pages=found.pages,
+        cover_url=found.cover_url,
+        ol_edition_key=found.ol_edition_key,
+    )
+
+
+def free_ol_key(conn: sqlite3.Connection, book: NewBook) -> None:
+    """Drop the Open Library key if another of your books already holds it (it's unique):
+    two of your editions can map to one Open Library record."""
+    if (
+        book.ol_edition_key
+        and conn.execute(
+            "SELECT 1 FROM books WHERE ol_edition_key = ?", (book.ol_edition_key,)
+        ).fetchone()
+    ):
+        book.ol_edition_key = None
 
 
 # Columns enrichment may fill. Subtitles are left alone: imported titles often already
@@ -59,15 +101,8 @@ def enrich(
         if found is None:
             counts["not_found"] += 1
             continue
-        book = NewBook(
-            title=row["title"],
-            credits=[Credit(a) for a in found.authors],
-            publisher=found.publisher,
-            pub_year=found.pub_year,
-            pages=found.pages,
-            cover_url=found.cover_url,
-            ol_edition_key=found.ol_edition_key,
-        )
+        book = book_from_lookup(found)
+        book.title, book.subtitle = row["title"], None  # enrich never changes titles
         try:
             with conn:
                 update_book(conn, row["book_id"], book, "fill")

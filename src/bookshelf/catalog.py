@@ -251,6 +251,22 @@ def read_parts(conn: sqlite3.Connection, book_id: int) -> list[Part]:
     ]
 
 
+def add_flag(
+    conn: sqlite3.Connection,
+    book_id: int,
+    reason: str,
+    details: str,
+    candidate: int | None = None,
+    run_id: int | None = None,
+) -> None:
+    """Put a book on the review list (`bookshelf review`)."""
+    conn.execute(
+        "INSERT INTO review_flags (run_id, book_id, candidate_book_id, reason, details) "
+        "VALUES (?, ?, ?, ?, ?)",
+        (run_id, book_id, candidate, reason, details),
+    )
+
+
 def refresh_keys(conn: sqlite3.Connection, book_id: int) -> None:
     """Recompute sort_title, title_key and natural_key from the row as it stands now."""
     title, line, series, volume, year = conn.execute(

@@ -17,7 +17,7 @@ from bookshelf.catalog import (
     write_parts,
 )
 from bookshelf.export import public_books
-from bookshelf.isbn import InvalidISBN, canonical_barcode, looks_like_isbn, to_isbn10, to_isbn13
+from bookshelf.isbn import InvalidISBN, looks_like_isbn, parse_barcode, to_isbn10, to_isbn13
 from bookshelf.normalize import normalize_text
 from bookshelf.search import describe, search
 
@@ -365,15 +365,7 @@ def apply_edit(conn: sqlite3.Connection, book_id: int, e: Edit) -> None:
         if other:
             raise ValueError(f"book {other[0]} ({other[1]}) already has ISBN {sets['isbn']}")
     if "barcode" in sets:
-        raw = str(sets["barcode"])
-        code = canonical_barcode(raw)
-        if code is None:
-            raise ValueError(
-                f"{raw!r} isn't a UPC or EAN barcode (8, 12 or 13 digits, check digit)"
-            )
-        if code[:3] in ("978", "979"):
-            raise ValueError(f"{raw!r} is an ISBN; use --isbn for it")
-        sets["barcode"] = code
+        sets["barcode"] = parse_barcode(str(sets["barcode"]))
     if "acquired" in sets:
         sets["acquired"] = _check_date("--acquired", str(sets["acquired"]))
     if "title" in sets and not normalize_text(str(sets["title"])):

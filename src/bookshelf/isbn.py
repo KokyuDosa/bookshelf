@@ -1,6 +1,8 @@
 """ISBN cleaning, validation and conversion. Contracts: Schema Workbook, "Helper contracts"."""
 
 import re
+from dataclasses import dataclass
+from typing import Literal
 
 DIGITS = frozenset("0123456789")
 DASHES = frozenset("-\u2010\u2011\u2012\u2013\u2014\u2015\u2212")  # - ‐ ‑ ‒ – — ― −
@@ -134,3 +136,31 @@ def canonical_barcode(text: str) -> str | None:
         return None
     code = "0" + s if len(s) == 12 else s
     return code if _gtin_ok(code) else None
+
+
+@dataclass(frozen=True)
+class Code:
+    """What a typed or scanned code turned out to be."""
+
+    kind: Literal["isbn", "barcode"]
+    value: str  # an ISBN-13, or a barcode as canonical_barcode gives it
+
+
+def classify_code(text: str) -> Code | None:
+    """An ISBN (any form, with or without a scanned price add-on), else another valid
+    barcode (UPC-A, EAN-13, EAN-8), else None. The one place that decides between them."""
+    code = canonical_barcode(text)
+    try:
+        return Code("isbn", to_isbn13(code if code and code[:3] in ("978", "979") else text))
+    except InvalidISBN:
+        return Code("barcode", code) if code else None
+
+
+def parse_barcode(raw: str) -> str:
+    """A barcode that isn't an ISBN, as stored. ValueError otherwise (for --barcode options)."""
+    code = classify_code(raw)
+    if code is None:
+        raise ValueError(f"{raw!r} isn't a UPC or EAN barcode (8, 12 or 13 digits, check digit)")
+    if code.kind == "isbn":
+        raise ValueError(f"{raw!r} is an ISBN; use --isbn for it")
+    return code.value

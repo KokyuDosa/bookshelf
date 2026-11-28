@@ -4,7 +4,7 @@ import sqlite3
 import tomllib
 from pathlib import Path
 
-from bookshelf.normalize import normalize_text
+from bookshelf.normalize import genre_key, normalize_text
 from bookshelf.paths import PROJECT_ROOT
 
 ALIASES_FILE = PROJECT_ROOT / "config" / "genre_aliases.toml"
@@ -13,22 +13,13 @@ ALIASES_FILE = PROJECT_ROOT / "config" / "genre_aliases.toml"
 def _forms(text: str) -> list[str]:
     """The ways a subject can name a genre: whole, before "--", before a comma; each also
     without a plural ending ("graphic novels" -> "graphic novel", "biographies" -> "biography")."""
-    whole = normalize_text(text)
-    parts = [whole, normalize_text(text.split("--")[0]), normalize_text(text.split(",")[0])]
+    parts = (text, text.split("--", 1)[0], text.split(",", 1)[0])
     forms: list[str] = []
     for p in parts:
-        for f in (p, _singular(p)):
+        for f in (normalize_text(p), genre_key(p)):
             if f and f not in forms:
                 forms.append(f)
     return forms
-
-
-def _singular(key: str) -> str:
-    if key.endswith("ies") and len(key) > 4:
-        return key[:-3] + "y"
-    if key.endswith("s") and not key.endswith("ss") and len(key) > 3:
-        return key[:-1]
-    return key
 
 
 class GenreMatcher:
@@ -36,15 +27,13 @@ class GenreMatcher:
         """allowed: genre names; the only names suggest() will ever return."""
         self.by_key: dict[str, str] = {}
         for name in allowed:
-            for key in {normalize_text(name), _singular(normalize_text(name))}:
+            for key in (normalize_text(name), genre_key(name)):
                 self.by_key.setdefault(key, name)
         self.aliases: dict[str, str] = {}
         for subject, genre in (aliases or {}).items():
-            target = self.by_key.get(normalize_text(genre)) or self.by_key.get(
-                _singular(normalize_text(genre))
-            )
+            target = self.by_key.get(normalize_text(genre)) or self.by_key.get(genre_key(genre))
             if target:  # an alias to a genre you don't use is ignored
-                for key in {normalize_text(subject), _singular(normalize_text(subject))}:
+                for key in (normalize_text(subject), genre_key(subject)):
                     self.aliases[key] = target
 
     def suggest(self, subjects: list[str]) -> list[str]:
@@ -57,6 +46,11 @@ class GenreMatcher:
                         found.append(genre)
                     break
         return found
+
+    def new_genres(self, subjects: list[str], have: list[str]) -> list[str]:
+        """Suggestions for a book that already has the genres `have`, minus those."""
+        held = {genre_key(g) for g in have}
+        return [g for g in self.suggest(subjects) if genre_key(g) not in held]
 
 
 def load_aliases(path: Path = ALIASES_FILE) -> dict[str, str]:

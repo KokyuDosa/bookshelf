@@ -3,10 +3,15 @@
 Every function here is pure: no I/O, no locale, no global state.
 """
 
+import re
 import unicodedata
 from dataclasses import dataclass
 
 ARTICLES = frozenset({"the", "a", "an"})
+
+# A publication year, 1400-2099. "c1974" has no word boundary before the 1, hence the lookarounds.
+YEAR_PATTERN = r"1[4-9]\d\d|20\d\d"
+YEAR = re.compile(rf"(?<!\d)({YEAR_PATTERN})(?!\d)")
 
 # Removed without leaving a space, so "O'Brien" -> "obrien".
 # ' (U+0027), ’ (U+2019), ‘ (U+2018) and ʼ (U+02BC, modifier letter apostrophe).
@@ -46,6 +51,24 @@ def title_key(title: str) -> str:
     key = _require_text(title, "title")
     first, _, rest = key.partition(" ")
     return rest if first in ARTICLES and rest else key
+
+
+def sort_key(text: str) -> str:
+    """The website's A-to-Z key: title_key, but "" instead of an error for text without letters."""
+    key = normalize_text(text)
+    first, _, rest = key.partition(" ")
+    return rest if first in ARTICLES and rest else key
+
+
+def genre_key(name: str) -> str:
+    """Genre names match ignoring case, accents and a plural ending:
+    "Graphic novels" -> "graphic novel", "Biographies" -> "biography", "Class" stays "class"."""
+    key = normalize_text(name)
+    if key.endswith("ies") and len(key) > 4:
+        return key[:-3] + "y"
+    if key.endswith("s") and not key.endswith("ss") and len(key) > 3:
+        return key[:-1]
+    return key
 
 
 def sort_title(title: str) -> str:
