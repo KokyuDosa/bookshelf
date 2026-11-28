@@ -171,9 +171,10 @@ def selection_from(args: argparse.Namespace) -> Selection:
         has_tags=args.has_tag or [],
         from_publisher=args.from_publisher,
         no_isbn=args.no_isbn,
+        missing=getattr(args, "missing", None) or [],
         ids=parse_ids(args.ids) if args.ids else None,
         except_ids=parse_ids(args.except_ids) if args.except_ids else set(),
-        everything=args.all,
+        everything=getattr(args, "all", False),
         include_removed=args.include_removed,
     )
 
@@ -318,6 +319,31 @@ def add_change_options(p: argparse.ArgumentParser, many: bool) -> None:
     g.add_argument("--yes", "-y", action="store_true", help="save without asking to confirm")
 
 
+def add_selection_options(p: argparse.ArgumentParser, everything: bool) -> None:
+    """The filters that choose books (edit-many, missing). They combine with AND."""
+    f = p.add_argument_group("choosing the books (combine several to narrow down)")
+    f.add_argument("--title-has", metavar="WORDS", help="these words, together, in the title")
+    f.add_argument("--match", metavar="QUERY", help="what 'bookshelf search QUERY' would find")
+    f.add_argument("--in-line", metavar="LINE", help="books in this product line")
+    f.add_argument("--in-series", metavar="SERIES", help="books in this series")
+    f.add_argument("--has-tag", action="append", metavar="TAG", help="repeat to need several")
+    f.add_argument("--from-publisher", metavar="NAME")
+    f.add_argument("--no-isbn", action="store_true", help="books without an ISBN")
+    if everything:
+        f.add_argument(
+            "--missing",
+            action="append",
+            metavar="FIELD",
+            help="books with this field empty, e.g. year or authors; repeat to need several "
+            "('bookshelf missing --fields' lists them)",
+        )
+    f.add_argument("--ids", metavar="LIST", help="book numbers, e.g. 3,5,9-12")
+    f.add_argument("--except", dest="except_ids", metavar="LIST", help="leave these numbers out")
+    if everything:
+        f.add_argument("--all", action="store_true", help="every book")
+    f.add_argument("--include-removed", action="store_true", help="also books marked removed")
+
+
 def register(sub: argparse._SubParsersAction) -> None:
     p = sub.add_parser("show", help="every stored value for one book, private ones included")
     p.add_argument("book", nargs="+", help="book number, ISBN, or words from the title")
@@ -336,18 +362,7 @@ def register(sub: argparse._SubParsersAction) -> None:
         description="Choose books with the filters (all must match), then give the changes. "
         "Shows every change and asks once before saving; if any book refuses, nothing is saved.",
     )
-    f = p.add_argument_group("choosing the books (combine several to narrow down)")
-    f.add_argument("--title-has", metavar="WORDS", help="these words, together, in the title")
-    f.add_argument("--match", metavar="QUERY", help="what 'bookshelf search QUERY' would find")
-    f.add_argument("--in-line", metavar="LINE", help="books in this product line")
-    f.add_argument("--in-series", metavar="SERIES", help="books in this series")
-    f.add_argument("--has-tag", action="append", metavar="TAG", help="repeat to need several")
-    f.add_argument("--from-publisher", metavar="NAME")
-    f.add_argument("--no-isbn", action="store_true", help="books without an ISBN")
-    f.add_argument("--ids", metavar="LIST", help="book numbers, e.g. 3,5,9-12")
-    f.add_argument("--except", dest="except_ids", metavar="LIST", help="leave these numbers out")
-    f.add_argument("--all", action="store_true", help="every book")
-    f.add_argument("--include-removed", action="store_true", help="also books marked removed")
+    add_selection_options(p, everything=True)
     add_change_options(p, many=True)
     p.add_argument("--show", type=int, default=50, metavar="N", help="list at most N changed books")
     p.add_argument("--dry-run", action="store_true", help="show the changes, save nothing")

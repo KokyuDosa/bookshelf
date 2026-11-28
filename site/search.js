@@ -156,3 +156,159 @@ export function compareBooks(a, b) {
   if ((a.volume ?? 0) !== (b.volume ?? 0)) return (a.volume ?? 0) - (b.volume ?? 0);
   return a._sort.localeCompare(b._sort);
 }
+
+// ---------------------------------------------------------------- grouping
+// The list shows a product line as one entry (tap it to see only that line) and a numbered
+// series as one entry with a tile per volume. Pure functions, so Node can test them.
+
+const seriesKey = b => `${b.line ?? ""}\u0000${b.series}`;
+
+function seriesEntry(books, series, hits) {
+  const b = books[0];
+  return { kind: "series", key: `s:${seriesKey(b)}`, name: b.series, line: b.line ?? null, books,
+    info: series[b.series] || {}, hits: hits ?? null };
+}
+
+// A series becomes one entry when you own two or more of it, or when you've recorded that it
+// has more than one volume (so a single volume still shows where it sits).
+function groupsSeries(books, series) {
+  return books.length >= 2 || (series[books[0].series]?.volumes ?? 0) > 1;
+}
+
+// For a list already in browse order (compareBooks). With collapseLines, a line with two or
+// more books becomes one "line" entry; the rest are "series" and "book" entries.
+export function groupEntries(books, { collapseLines = true, series = {} } = {}) {
+  const out = [];
+  let i = 0;
+  while (i < books.length) {
+    const b = books[i];
+    if (collapseLines && b.line) {
+      let j = i;
+      while (j < books.length && books[j].line === b.line) j++;
+      if (j - i >= 2) {
+        out.push({ kind: "line", key: `l:${b.line}`, name: b.line, books: books.slice(i, j) });
+        i = j;
+        continue;
+      }
+    }
+    if (b.series) {
+      let j = i;
+      while (j < books.length && books[j].series === b.series && books[j].line === b.line) j++;
+      const run = books.slice(i, j);
+      if (groupsSeries(run, series)) {
+        out.push(seriesEntry(run, series));
+        i = j;
+        continue;
+      }
+    }
+    out.push({ kind: "book", key: `b:${b.id}`, book: b });
+    i++;
+  }
+  return out;
+}
+
+// For search results, best first. Each series appears once, where its best match was, with
+// every volume in `pool` and the matching ones in `hits`. Lines stay as separate books.
+export function groupResults(results, pool, { series = {} } = {}) {
+  const members = new Map();
+  for (const b of pool) {
+    if (!b.series) continue;
+    const k = seriesKey(b);
+    if (!members.has(k)) members.set(k, []);
+    members.get(k).push(b);
+  }
+  const hitsBy = new Map();
+  for (const b of results) {
+    if (!b.series) continue;
+    const k = seriesKey(b);
+    if (!hitsBy.has(k)) hitsBy.set(k, new Set());
+    hitsBy.get(k).add(b.id);
+  }
+  const out = [];
+  const done = new Set();
+  for (const b of results) {
+    const k = b.series ? seriesKey(b) : null;
+    if (k && done.has(k)) continue;
+    const all = k ? [...members.get(k)].sort(compareBooks) : null;
+    if (all && groupsSeries(all, series)) {
+      done.add(k);
+      out.push(seriesEntry(all, series, hitsBy.get(k)));
+    } else {
+      out.push({ kind: "book", key: `b:${b.id}`, book: b });
+    }
+  }
+  return out;
+}
+
+// The tiles for a series: 1 up to its length (the length you recorded, or else the highest
+// volume you own), each owned or not, plus any in-between volumes you own (2.5).
+export function seriesTiles(books, info = {}) {
+  const nums = [...new Set(books.map(b => b.volume).filter(v => v != null))].sort((a, b) => a - b);
+  const whole = new Set(nums.filter(Number.isInteger));
+  const highest = nums.length ? Math.floor(nums[nums.length - 1]) : 0;
+  const length = Math.max(info.volumes || 0, highest);
+  const tiles = [];
+  for (let n = 1; n <= length; n++) tiles.push({ n, owned: whole.has(n) });
+  for (const v of nums) if (!Number.isInteger(v) || v < 1) tiles.push({ n: v, owned: true });
+  tiles.sort((a, b) => a.n - b.n);
+  const unnumbered = books.filter(b => b.volume == null).length;
+  const missing = tiles.filter(t => !t.owned).length;
+  let text;
+  if (!nums.length) text = `${books.length} books`;
+  else if (info.volumes) text = `${nums.length} of ${length}${info.status === "ongoing" ? " so far" : ""}`;
+  else if (!missing) text = length > 1 ? `Vol. 1–${length}` : "Vol. 1";
+  else text = `${nums.length} of vols 1–${highest}`;
+  return { tiles, text, status: info.status ?? null, ongoing: info.status === "ongoing",
+    owned: nums.length, missing, unnumbered };
+}
+
+// "42 books · 2 series · 2001–2007" for a line entry.
+export function lineSummary(books) {
+  const series = new Set(books.filter(b => b.series).map(b => b.series));
+  const years = books.map(b => b.year).filter(Boolean);
+  const parts = [`${books.length} book${books.length === 1 ? "" : "s"}`];
+  if (series.size) parts.push(`${series.size} series`);
+  if (years.length) {
+    const lo = Math.min(...years), hi = Math.max(...years);
+    parts.push(lo === hi ? String(lo) : `${lo}–${hi}`);
+  }
+  return parts.join(" · ");
+}
+
+// Lines for the picker: name and count, A to Z, with a heading over lines that share their
+// first word ("DND 2.x", "DND 3.5" under "DND").
+export function lineChoices(books) {
+  const counts = new Map();
+  for (const b of books) if (b.line) counts.set(b.line, (counts.get(b.line) || 0) + 1);
+  const lines = [...counts].map(([name, count]) => ({ name, count, sort: sortKey(name) }))
+    .sort((a, b) => a.sort.localeCompare(b.sort));
+  const first = l => l.sort.split(" ")[0];
+  const shared = new Map();
+  for (const l of lines) shared.set(first(l), (shared.get(first(l)) || 0) + 1);
+  let last = null;
+  return lines.map(l => {
+    const family = shared.get(first(l)) > 1 ? first(l) : null;
+    const heading = family && family !== last ? l.name.split(/\s+/)[0] : null;
+    last = family;
+    return { name: l.name, count: l.count, heading };
+  });
+}
+
+const ROMAN = ["", "i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x", "xi", "xii"];
+
+// "Vol. 3", or "Vol. 3 · Hordes of the Abyss" when the title says more than the series and its
+// number: "Kaiju No. 8 ③" is just vol. 3, "Fiendish Codex I: Hordes of the Abyss" keeps its name.
+export function volumeLabel(b, seriesName) {
+  if (b.volume == null) return b.title;
+  const n = String(b.volume);
+  const words = seriesName.split(/[^\p{L}\p{N}]+/u).filter(Boolean).map(w => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
+  const numbers = [n, ROMAN[b.volume] ?? null].filter(Boolean).join("|");
+  const pattern = new RegExp(
+    `^\\W*${words.join("[^\\p{L}\\p{N}]+")}(?:[^\\p{L}\\p{N}]+(?:vol(?:ume)?\\.?\\s*)?(?:${numbers}))?(?![\\p{L}\\p{N}])[\\s:;,.\\-–—]*`,
+    "iu");
+  let rest = words.length ? b.title.replace(pattern, "") : b.title;
+  if (normalizeText(rest) === normalizeText(n)) rest = ""; // "③" is 3
+  if (rest === b.title && normalizeText(rest) === normalizeText(seriesName)) rest = "";
+  const title = b.subtitle && rest ? `${rest}: ${b.subtitle}` : rest || b.subtitle || "";
+  return title ? `Vol. ${n} · ${title}` : `Vol. ${n}`;
+}

@@ -16,6 +16,7 @@ from bookshelf.catalog import (
     refresh_keys,
     write_parts,
 )
+from bookshelf.content import empty_fields, field_name
 from bookshelf.export import public_books
 from bookshelf.isbn import InvalidISBN, looks_like_isbn, parse_barcode, to_isbn10, to_isbn13
 from bookshelf.normalize import normalize_text
@@ -520,6 +521,7 @@ class Selection:
     has_tags: list[str] = field(default_factory=list)
     from_publisher: str | None = None
     no_isbn: bool = False
+    missing: list[str] = field(default_factory=list)  # fields that must all be empty
     ids: set[int] | None = None
     except_ids: set[int] = field(default_factory=set)
     everything: bool = False
@@ -534,6 +536,7 @@ class Selection:
             or self.has_tags
             or self.from_publisher
             or self.no_isbn
+            or self.missing
             or self.ids is not None
             or self.everything
         )
@@ -562,6 +565,16 @@ def select_books(conn: sqlite3.Connection, sel: Selection) -> list[int]:
     if phrase is not None and not phrase.strip():
         raise ValueError("--title-has needs at least one letter or digit")
     wanted_tags = {normalize_text(t) for t in sel.has_tags}
+    lacking: set[int] | None = None
+    if sel.missing:
+        need = len({field_name(f) for f in sel.missing})
+        lacking = {
+            book_id
+            for book_id, empty in empty_fields(
+                conn, sel.missing, include_removed=sel.include_removed
+            ).items()
+            if len(empty) == need  # every one of them empty
+        }
 
     chosen = []
     for book_id, title, line, series, publisher, isbn, removed in conn.execute(
@@ -588,6 +601,8 @@ def select_books(conn: sqlite3.Connection, sel: Selection) -> list[int]:
         if sel.from_publisher and not _same(publisher, sel.from_publisher):
             continue
         if sel.no_isbn and isbn:
+            continue
+        if lacking is not None and book_id not in lacking:
             continue
         chosen.append(book_id)
     return chosen

@@ -1,17 +1,29 @@
-import { compareBooks, normalizeText, prepare, search } from "./search.js";
+import {
+  compareBooks, groupEntries, groupResults, lineChoices, lineSummary, normalizeText, prepare,
+  search, seriesTiles, volumeLabel,
+} from "./search.js";
 
-const PAGE_SIZE = 60;
+const PAGE_SIZE = 60; // entries; a series or a line counts as one
 const $ = sel => document.querySelector(sel);
 const input = $("#q");
 const statusBox = $("#status");
 const list = $("#results");
 const moreButton = $("#more");
 const tagBox = $("#tags");
+const lineButton = $("#line-button");
+const linePicker = $("#lines");
+const lineFind = $("#line-find");
+const lineList = $("#line-list");
 
 let books = [];
-let current = [];
+let seriesInfo = {}; // {"Kaiju No. 8": {volumes: 16, status: "finished"}}
+let entries = [];
 let shown = 0;
+let mode = "cards"; // "rows" inside a line: compact rows, as in the line's own list
 let activeTag = null;
+let activeLine = null;
+const open = new Set(); // keys of the series and rows you've opened
+let autoOpened = []; // series a search opened, closed again by the next search
 
 function el(tag, className, text) {
   const node = document.createElement(tag);
@@ -20,24 +32,75 @@ function el(tag, className, text) {
   return node;
 }
 
+function button(className, text) {
+  const b = el("button", className, text);
+  b.type = "button";
+  return b;
+}
+
+function plural(n, word) {
+  return `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+}
+
 function editionLabel(edition) {
   return /^\d+(st|nd|rd|th)$/i.test(edition) ? `${edition} edition` : edition;
 }
 
-function bookItem(b) {
-  const li = el("li", "book");
-  if (b.cover) {
-    const img = el("img", "cover");
-    img.src = b.cover;
-    img.alt = "";
-    img.loading = "lazy";
-    img.decoding = "async";
-    img.addEventListener("error", () => img.remove());
-    li.append(img);
-  }
+const volumeText = v => String(v);
+
+// ---------------------------------------------------------------- covers
+
+function cover(b, className = "cover") {
+  if (!b?.cover) return el("span", `${className} ph`);
+  const img = el("img", className);
+  img.src = b.cover;
+  img.alt = "";
+  img.loading = "lazy";
+  img.decoding = "async";
+  img.addEventListener("error", () => img.replaceWith(el("span", `${className} ph`)));
+  return img;
+}
+
+// Up to three covers fanned out, the ones with pictures first.
+function fan(group, className = "fan") {
+  const box = el("span", className);
+  box.setAttribute("aria-hidden", "true");
+  const picks = [...group.filter(b => b.cover), ...group.filter(b => !b.cover)].slice(0, 3);
+  picks.reverse().forEach((b, i) => {
+    const c = cover(b, "cover");
+    c.style.setProperty("--i", String(picks.length - 1 - i));
+    box.append(c);
+  });
+  return box;
+}
+
+const chevron = () => {
+  const s = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  s.setAttribute("viewBox", "0 0 20 20");
+  s.setAttribute("class", "chev");
+  s.setAttribute("aria-hidden", "true");
+  s.innerHTML = '<path d="M5 7.5l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>';
+  return s;
+};
+
+const arrow = () => {
+  const s = chevron();
+  s.setAttribute("class", "go");
+  s.innerHTML = '<path d="M7.5 5l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>';
+  return s;
+};
+
+// ---------------------------------------------------------------- one book
+
+function bookBody(b, { showLine = true, showTitle = true } = {}) {
   const body = el("div", "body");
-  if (b.line) body.append(el("p", "line", b.line)); // product line, e.g. "DND 3.5"
-  body.append(el("h3", "title", b.subtitle ? `${b.title}: ${b.subtitle}` : b.title));
+  if (b.line && showLine) {
+    const line = button("line", b.line); // product line, e.g. "DND 3.5": tap to see only it
+    line.setAttribute("aria-label", `Show only ${b.line}`);
+    line.addEventListener("click", () => openLine(b.line));
+    body.append(line);
+  }
+  if (showTitle) body.append(el("h3", "title", b.subtitle ? `${b.title}: ${b.subtitle}` : b.title));
   if (b.series) {
     // Manga often has series and title the same ("Happiness"): then show just the volume.
     const same = normalizeText(b.series) === normalizeText(b.title);
@@ -46,20 +109,156 @@ function bookItem(b) {
   }
   if (b.contents) {
     // A set's pieces, indented under its title: "Vol. 1", "Vol. 2", "Slipcase"
-    const list = el("ul", "parts");
-    list.setAttribute("aria-label", "In this set");
-    for (const part of b.contents) list.append(el("li", null, part));
-    body.append(list);
+    const parts = el("ul", "parts");
+    parts.setAttribute("aria-label", "In this set");
+    for (const part of b.contents) parts.append(el("li", null, part));
+    body.append(parts);
   }
   if (b.authors) body.append(el("p", "authors", b.authors.join(", ")));
   const meta = [b.edition && editionLabel(b.edition), b.format, b.year].filter(Boolean);
+  if (b.publisher && mode === "rows") meta.unshift(b.publisher);
   if (meta.length || b.copies > 1) {
     const line = el("p", "meta", meta.join(" · "));
     if (b.copies > 1) line.append(el("span", "copies", `${b.copies} copies`));
     body.append(line);
   }
-  li.append(body);
+  return body;
+}
+
+function bookItem(b) {
+  const li = el("li", "book");
+  if (b.cover) li.append(cover(b));
+  li.append(bookBody(b, { showLine: !activeLine }));
   return li;
+}
+
+// A compact row (inside a line, or a series' volumes): tap it for the whole card.
+function bookRow(b, label, hit = false) {
+  const li = el("li", `row-item${hit ? " hit" : ""}`);
+  const key = `r:${b.id}`;
+  const isOpen = open.has(key);
+  const row = button("row");
+  row.setAttribute("aria-expanded", String(isOpen));
+  row.append(cover(b, "mini"), el("span", "rt", label), el("span", "ry", b.year ? String(b.year) : ""));
+  row.addEventListener("click", () => toggle(key, li, () => bookRow(b, label, hit)));
+  li.append(row);
+  if (isOpen) {
+    const card = el("div", "card");
+    card.append(bookBody(b, { showLine: false, showTitle: false })); // the row shows the title
+    li.append(card);
+  }
+  return li;
+}
+
+function rowLabel(b) {
+  return b.subtitle ? `${b.title}: ${b.subtitle}` : b.title;
+}
+
+// ---------------------------------------------------------------- a series
+
+function tilesFor(entry, summary) {
+  const box = el("div", "tiles");
+  const owned = entry.books.filter(b => b.volume != null).map(b => volumeText(b.volume));
+  box.setAttribute("role", "img");
+  box.setAttribute("aria-label", `${summary.text}${summary.status ? `, ${summary.status}` : ""}. Owned: ${owned.join(", ") || "none numbered"}`);
+  const hitVolumes = new Set(entry.books.filter(b => entry.hits?.has(b.id)).map(b => b.volume));
+  for (const t of summary.tiles) {
+    const tile = el("span", `tile ${t.owned ? "own" : "miss"}${hitVolumes.has(t.n) ? " hit" : ""}`, volumeText(t.n));
+    box.append(tile);
+  }
+  if (summary.ongoing) box.append(el("span", "tile more", "…"));
+  return box;
+}
+
+function seriesItem(entry, { compact = false } = {}) {
+  const li = el("li", compact ? "row-item series-sub" : "entry series-entry");
+  const summary = seriesTiles(entry.books, entry.info);
+  const isOpen = open.has(entry.key);
+  const head = button(compact ? "sub" : "sbtn");
+  head.setAttribute("aria-expanded", String(isOpen));
+  const have = el("span", "have", summary.text);
+  if (summary.status) have.append(el("span", "state", ` · ${summary.status}`));
+  if (summary.unnumbered) have.append(el("span", "state", ` · +${summary.unnumbered} without a number`));
+  const body = el("span", "body");
+  if (compact) {
+    body.append(el("span", "rt", entry.name), have);
+    head.append(fan(entry.books, "mstack"), body, chevron());
+  } else {
+    if (entry.line && !activeLine) body.append(el("span", "line-label", entry.line));
+    body.append(el("span", "title", entry.name));
+    const authors = [...new Set(entry.books.flatMap(b => b.authors || []))];
+    if (authors.length) body.append(el("span", "authors", authors.slice(0, 3).join(", ") + (authors.length > 3 ? " …" : "")));
+    body.append(have);
+    head.append(cover(entry.books.find(b => b.cover) || entry.books[0]), body, chevron());
+  }
+  head.addEventListener("click", () => toggle(entry.key, li, () => seriesItem(entry, { compact })));
+  li.append(head, tilesFor(entry, summary));
+  if (isOpen) {
+    const vols = el("ul", "vols");
+    for (const b of entry.books) vols.append(bookRow(b, volumeLabel(b, entry.name), entry.hits?.has(b.id)));
+    li.append(vols);
+  }
+  return li;
+}
+
+// ---------------------------------------------------------------- a line
+
+function lineItem(entry) {
+  const li = el("li", "entry line-entry");
+  const head = button("lbtn");
+  const summary = lineSummary(entry.books);
+  head.setAttribute("aria-label", `${entry.name}, product line, ${summary}. Show only this line`);
+  const body = el("span", "body");
+  body.append(el("span", "kind", "Product line"), el("span", "title", entry.name), el("span", "meta", summary));
+  head.append(fan(entry.books), body, arrow());
+  head.addEventListener("click", () => openLine(entry.name));
+  li.append(head);
+  return li;
+}
+
+function lineBanner(pool) {
+  statusBox.className = "status line-view";
+  const back = button("back", "‹ All books");
+  back.addEventListener("click", closeLine);
+  const banner = el("div", "banner");
+  const body = el("div", "body");
+  body.append(el("span", "kind", "Product line"), el("h2", "btitle", activeLine),
+    el("span", "meta", lineSummary(pool) + (activeTag ? ` · tagged ${activeTag}` : "")));
+  banner.append(fan(pool, "fan big"), body);
+  statusBox.replaceChildren(back, banner);
+}
+
+// ---------------------------------------------------------------- the list
+
+function entryItem(entry) {
+  if (entry.kind === "line") return lineItem(entry);
+  if (entry.kind === "series") return seriesItem(entry, { compact: mode === "rows" });
+  return mode === "rows" ? bookRow(entry.book, rowLabel(entry.book)) : bookItem(entry.book);
+}
+
+// Open or close one series or row, redrawing just that item and keeping the focus on it.
+function toggle(key, li, rebuild) {
+  if (open.has(key)) open.delete(key); else open.add(key);
+  const fresh = rebuild();
+  li.replaceWith(fresh);
+  fresh.querySelector("button")?.focus({ preventScroll: true });
+}
+
+function render(newEntries, newMode = "cards") {
+  entries = newEntries;
+  mode = newMode;
+  shown = 0;
+  list.className = mode;
+  list.replaceChildren();
+  showMore();
+}
+
+function showMore() {
+  const next = entries.slice(shown, shown + PAGE_SIZE);
+  list.append(...next.map(entryItem));
+  shown += next.length;
+  moreButton.hidden = shown >= entries.length;
+  moreButton.textContent = `Show ${Math.min(PAGE_SIZE, entries.length - shown)} more`;
 }
 
 function setStatus(kind, heading, detail) {
@@ -69,34 +268,34 @@ function setStatus(kind, heading, detail) {
   if (detail) statusBox.append(el("span", null, detail));
 }
 
-function render(results) {
-  current = results;
-  shown = 0;
-  list.replaceChildren();
-  showMore();
-}
-
-function showMore() {
-  const next = current.slice(shown, shown + PAGE_SIZE);
-  list.append(...next.map(bookItem));
-  shown += next.length;
-  moreButton.hidden = shown >= current.length;
-  moreButton.textContent = `Show ${Math.min(PAGE_SIZE, current.length - shown)} more`;
-}
-
-function plural(n, word) {
-  return `${n.toLocaleString()} ${word}${n === 1 ? "" : "s"}`;
+function inPool(b) {
+  return (!activeTag || b.tags?.includes(activeTag)) && (!activeLine || b.line === activeLine);
 }
 
 function run() {
   const query = input.value;
-  const pool = activeTag ? books.filter(b => b.tags?.includes(activeTag)) : books;
+  const pool = books.filter(inPool);
   const result = search(pool, query);
-  const where = activeTag ? ` in ${activeTag}` : "";
+  const where = [activeLine && ` in ${activeLine}`, activeTag && ` tagged ${activeTag}`].filter(Boolean).join("");
+  input.placeholder = activeLine ? `Search in ${activeLine}` : "Title, series, author or ISBN";
+  for (const key of autoOpened) open.delete(key);
+  autoOpened = [];
 
-  if (result.mode === "empty") {
-    setStatus("browse", null, activeTag ? `${plural(pool.length, "book")} tagged ${activeTag}` : `All ${plural(pool.length, "book")}, A to Z by line, series and title`);
-    render([...pool].sort(compareBooks));
+  if (activeLine && !pool.length) {
+    setStatus("miss", `Nothing in ${activeLine}`, activeTag ? `No book in this line is tagged ${activeTag}.` : "");
+    render([]);
+  } else if (result.mode === "empty") {
+    const sorted = [...pool].sort(compareBooks);
+    if (activeLine) {
+      lineBanner(pool);
+      render(groupEntries(sorted, { collapseLines: false, series: seriesInfo }), "rows");
+    } else {
+      const grouped = groupEntries(sorted, { series: seriesInfo });
+      const lines = new Set(pool.map(b => b.line).filter(Boolean)).size;
+      const detail = activeTag ? `${plural(pool.length, "book")} tagged ${activeTag}` : `All ${plural(pool.length, "book")}, A to Z`;
+      setStatus("browse", null, detail + (lines ? ` · ${plural(lines, "product line")}` : ""));
+      render(grouped);
+    }
   } else if (result.mode === "bad-isbn") {
     setStatus("miss", "That isn’t a valid ISBN", "The check digit doesn’t match. Check the number and try again.");
     render([]);
@@ -110,47 +309,165 @@ function run() {
     render([]);
   } else if (result.mode === "isbn" || result.mode === "barcode") {
     setStatus("hit", "In the collection", result.isbn ? `ISBN ${result.isbn}` : `Barcode ${result.barcode}`);
-    render(result.results);
+    render(result.results.map(b => ({ kind: "book", key: `b:${b.id}`, book: b })));
   } else {
-    setStatus("count", null, `${plural(result.results.length, "book")} match${result.results.length === 1 ? "es" : ""} “${query.trim()}”${where}`);
-    render(result.results);
+    const grouped = groupResults(result.results, pool, { series: seriesInfo });
+    for (const e of grouped) {
+      if (e.kind === "series" && !open.has(e.key)) {
+        open.add(e.key); // show the matching volumes
+        autoOpened.push(e.key);
+      }
+    }
+    // typing a line's whole name offers the line itself first
+    const phrase = normalizeText(query);
+    const line = !activeLine && [...new Set(pool.map(b => b.line).filter(Boolean))].find(l => normalizeText(l) === phrase);
+    if (line) grouped.unshift({ kind: "line", key: `l:${line}`, name: line, books: pool.filter(b => b.line === line) });
+    const n = result.results.length;
+    setStatus("count", null, `${plural(n, "book")} match${n === 1 ? "es" : ""} “${query.trim()}”${where}`);
+    render(grouped);
   }
+  updateLineButton();
+  saveAddress(query);
+}
 
+// ---------------------------------------------------------------- the address
+// ?q=, ?tag= and ?line= keep what you're looking at, so it can be shared or bookmarked.
+
+function addressFor(query) {
   const params = new URLSearchParams(location.search);
-  if (query.trim()) params.set("q", query.trim()); else params.delete("q");
-  if (activeTag) params.set("tag", activeTag); else params.delete("tag");
+  const set = (k, v) => (v ? params.set(k, v) : params.delete(k));
+  set("q", query.trim());
+  set("tag", activeTag);
+  set("line", activeLine);
   const qs = params.toString();
-  history.replaceState(null, "", qs ? `?${qs}` : location.pathname);
+  return qs ? `?${qs}` : location.pathname;
+}
+
+function saveAddress(query) {
+  history.replaceState(history.state, "", addressFor(query));
+}
+
+// Opening a line is a step you can go back from (the phone's back button returns to the list
+// where you were); typing and picking genres just update the address.
+function openLine(name) {
+  history.replaceState({ ...history.state, scroll: window.scrollY }, "", location.href);
+  activeLine = name;
+  input.value = "";
+  history.pushState({ fromList: true }, "", addressFor(""));
+  run();
+  window.scrollTo(0, 0);
+}
+
+function closeLine() {
+  if (history.state?.fromList) {
+    history.back(); // popstate puts the list back
+    return;
+  }
+  activeLine = null;
+  run();
+  window.scrollTo(0, 0);
+}
+
+function readAddress() {
+  const params = new URLSearchParams(location.search);
+  input.value = params.get("q") || "";
+  const wantedLine = params.get("line");
+  activeLine = wantedLine
+    ? [...new Set(books.map(b => b.line).filter(Boolean))].find(l => normalizeText(l) === normalizeText(wantedLine)) ?? null
+    : null;
+  const wantedTag = params.get("tag");
+  activeTag = wantedTag
+    ? [...new Set(books.flatMap(b => b.tags || []))].find(t => normalizeText(t) === normalizeText(wantedTag)) ?? null
+    : null;
+}
+
+window.addEventListener("popstate", e => {
+  readAddress();
+  pressTags();
+  run();
+  window.scrollTo(0, e.state?.scroll ?? 0);
+});
+
+// ---------------------------------------------------------------- genres
+
+function pressTags() {
+  for (const c of tagBox.querySelectorAll(".chip")) c.setAttribute("aria-pressed", String(c.dataset.tag === (activeTag ?? "")));
 }
 
 function buildTags() {
   const counts = new Map();
   for (const b of books) for (const t of b.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
-  if (counts.size < 2) return;
-  // Every genre, most-used first; the row scrolls sideways on a phone.
-  const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-  // ?tag=math opens the list filtered, so a link can share one genre
-  const wanted = new URLSearchParams(location.search).get("tag");
-  activeTag = all.find(([t]) => wanted && normalizeText(t) === normalizeText(wanted))?.[0] ?? null;
-  const press = () => {
-    for (const c of tagBox.children) c.setAttribute("aria-pressed", String(c.dataset.tag === (activeTag ?? "")));
-  };
-  const chip = (label, tag) => {
-    const b = el("button", "chip", label);
-    b.type = "button";
-    b.dataset.tag = tag ?? "";
-    b.addEventListener("click", () => {
-      activeTag = activeTag === tag ? null : tag; // tapping the chosen genre again shows all
-      press();
-      run();
-    });
-    return b;
-  };
-  tagBox.append(chip("All", null), ...all.map(([t, n]) => chip(`${t} ${n}`, t)));
-  press();
-  tagBox.hidden = false;
+  if (counts.size >= 2) {
+    // Every genre, most-used first; the row scrolls sideways on a phone.
+    const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+    const chip = (label, tag) => {
+      const b = button("chip", label);
+      b.dataset.tag = tag ?? "";
+      b.addEventListener("click", () => {
+        activeTag = activeTag === tag ? null : tag; // tapping the chosen genre again shows all
+        pressTags();
+        run();
+      });
+      return b;
+    };
+    tagBox.append(chip("All", null), ...all.map(([t, n]) => chip(`${t} ${n}`, t)));
+    tagBox.hidden = false;
+  }
+  pressTags();
   tagBox.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
 }
+
+// ---------------------------------------------------------------- lines: the button and picker
+
+function updateLineButton() {
+  lineButton.classList.toggle("set", !!activeLine);
+  lineButton.replaceChildren();
+  if (activeLine) {
+    lineButton.append(el("span", null, `Line: ${activeLine}`), el("span", "x", "✕"));
+    lineButton.setAttribute("aria-label", `Line: ${activeLine}. Show all books`);
+  } else {
+    lineButton.append(el("span", null, "Line"), el("span", "caret", "▾"));
+    lineButton.setAttribute("aria-label", "Choose a product line");
+  }
+}
+
+function fillPicker() {
+  const pool = books.filter(b => !activeTag || b.tags?.includes(activeTag));
+  const find = normalizeText(lineFind.value);
+  lineList.replaceChildren();
+  let family = null;
+  for (const c of lineChoices(pool)) {
+    if (find && !normalizeText(c.name).split(" ").some((w, i, ws) => ws.slice(i).join(" ").startsWith(find))) continue;
+    if (c.heading) family = c.heading;
+    else if (!c.name.startsWith(`${family} `)) family = null;
+    if (c.heading && !find) lineList.append(el("li", "fam", c.heading));
+    const li = el("li");
+    const pick = button(`opt${family && !find ? " in-fam" : ""}${c.name === activeLine ? " on" : ""}`);
+    pick.append(el("span", null, c.name), el("span", "n", String(c.count)));
+    pick.addEventListener("click", () => {
+      linePicker.close();
+      if (c.name !== activeLine) openLine(c.name);
+    });
+    li.append(pick);
+    lineList.append(li);
+  }
+  if (!lineList.children.length) lineList.append(el("li", "none", "No line matches."));
+}
+
+lineButton.addEventListener("click", () => {
+  if (activeLine) {
+    closeLine();
+    return;
+  }
+  lineFind.value = "";
+  fillPicker();
+  linePicker.showModal();
+});
+lineFind.addEventListener("input", fillPicker);
+linePicker.addEventListener("click", e => { if (e.target === linePicker) linePicker.close(); }); // the dimmed backdrop
+$("#lines-done").addEventListener("click", () => linePicker.close());
+
+// ---------------------------------------------------------------- start
 
 function footer(data) {
   $("#count").textContent = plural(data.count, "book");
@@ -172,9 +489,11 @@ async function load() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     books = prepare(data.books);
+    seriesInfo = data.series || {};
     footer(data);
+    readAddress();
     buildTags();
-    input.value = new URLSearchParams(location.search).get("q") || "";
+    lineButton.hidden = !books.some(b => b.line);
     run();
   } catch {
     setStatus("miss", "Couldn’t load the book list", "Check your connection and reload the page.");

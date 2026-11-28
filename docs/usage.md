@@ -31,6 +31,8 @@ Every command explains its options with `--help`, for example `bookshelf edit --
 | Fix one book | `bookshelf edit 56 --year 2003`, `bookshelf edit 56 --clear isbn` |
 | Change many books at once | `bookshelf edit-many --title-has "call of cthulhu" --line "Call of Cthulhu"` |
 | See what needs attention | `bookshelf review` |
+| Find books with empty fields | `bookshelf missing` (counts), `bookshelf missing year publisher --flag` |
+| See your series, set a length | `bookshelf series`, `bookshelf series "Kaiju No. 8" --volumes 16 --finished` |
 | Import a MyStuff2 export | `bookshelf import data\imports\Manga.csv --dry-run`, then without `--dry-run` |
 | Fill in years, pages and covers | `bookshelf enrich` |
 | Update the website | `bookshelf publish` |
@@ -252,6 +254,27 @@ bookshelf show 56 --json         # the same as JSON
   - **Separate books:** two books bought separately, each with its own ISBN, aren't a set. Give
     them a series and volume numbers instead.
 
+#### How long a series is: `series`
+
+`bookshelf series` lists every series with the volumes you own, its length and the gaps:
+
+```text
+  Blue Period  7 owned: 1–7  ·  ongoing, 17 so far  ·  missing 8–17
+  Kaiju No. 8  5 owned: 1, 3, 6, 9, 10  ·  length not set  ·  missing 2, 4, 5, 7, 8
+```
+
+- **A length you haven't set** counts up to the highest volume you own, so only the gaps below
+  it show. Nothing needs filling in; set it when you know it.
+- **Setting it:** `--volumes N` is how many volumes there are (finished) or so far (ongoing).
+  `--finished` or `--ongoing` says which. Give either or both:
+  `bookshelf series "Kaiju No. 8" --volumes 16 --finished`. Bump the count as new volumes come out.
+- **Forgetting it:** `--clear volumes` or `--clear status`.
+- **A length shorter than a volume you own** is refused.
+- **Narrowing the list:** `--gaps` shows only series you're missing volumes of, `--unset` only
+  series with no length. `bookshelf series "Blue Period"` shows one.
+- **Spelling:** case, accents and a leading "The" don't matter in the name.
+- **The website** gets the length and status with the books (`publish` after changing them).
+
 ### Many books: `edit-many`
 
 `edit-many` chooses books with filters, then makes the same change to each of them. It lists
@@ -273,6 +296,7 @@ Choosing books (give at least one filter; when you give several, a book must mat
 | `--has-tag TAG` | books with that tag; repeat to need several |
 | `--from-publisher NAME` | books from that publisher |
 | `--no-isbn` | books without an ISBN |
+| `--missing FIELD` | books with that field empty (see `missing` below); repeat to need several |
 | `--ids 3,5,9-12`, `--except 7,8` | those book numbers; leave these out |
 | `--all` | every book |
 | `--include-removed` | also books you've marked removed |
@@ -288,6 +312,32 @@ Choosing books (give at least one filter; when you give several, a book must mat
 - **Options can't be shortened** for `edit-many` (`--title` doesn't mean `--title-has`), so a typo
   is an error rather than a different filter.
 
+### Books with empty fields: `missing`
+
+`bookshelf missing` on its own counts the empty fields across your books, so you can see what's
+worth filling in. Name fields to list the books missing any of them:
+
+```powershell
+bookshelf missing                          # how many books have no authors, year, publisher, ...
+bookshelf missing year publisher           # books missing a year or a publisher, and which
+bookshelf missing authors tags --every     # only books missing both
+bookshelf missing year --in-line "DND 3.5" # the filters from edit-many narrow it down
+bookshelf missing year publisher --flag    # and put them on the review list
+```
+
+- **Fields** use the names `edit --clear` takes: `authors`, `year`, `publisher`, `tags`, `isbn`,
+  `barcode`, `format`, `pages`, `edition`, `language`, `subtitle`, `line`, `series`, `volume`,
+  `cover`, `ol-key`, `shelf`, `condition`, `acquired`, `parts`, and the private `price`,
+  `value`, `notes`, `loaned-to` and `loaned-on`. `author`, `genre` and `tag` work too.
+  `bookshelf missing --fields` lists them.
+- **`volume`** only counts books that are in a series but have no number.
+- **A value of only spaces** counts as empty. Books you've removed are left out unless you add
+  `--include-removed`; hidden books are included, since they're still yours.
+- **`--flag`** adds one `missing` flag per book, naming the empty fields. Flagging the same
+  book again adds the new fields to its flag rather than making a second one.
+- **Fixing many at once:** `edit-many --missing year --in-line "DND 3.5" --publisher "Wizards of
+  the Coast"` chooses the books with that field empty, then changes them.
+
 ### The review list: `review`
 
 Imports, `add` and `scan` flag books that need a look instead of guessing. `bookshelf review`
@@ -302,6 +352,7 @@ lists the open flags with a number, the book and the reason:
 | `check_credits` | names were taken from the title ("… by Douglas R. Hofstadter"); check them |
 | `check_title` | the title may still contain names the importer couldn't separate |
 | `needs_details` | a scanned book saved for later; give it a title and `--public` |
+| `missing` | fields you asked about with `missing --flag` are empty (the flag names them) |
 
 Fix the book with `edit` if needed, then close the flag with
 `bookshelf review --resolve <flag number> <how>`:
@@ -311,6 +362,9 @@ Fix the book with `edit` if needed, then close the flag with
 | `ignored` | you've dealt with it, or it's fine as it is (every reason except duplicates) |
 | `distinct` | the two books really are different, e.g. two editions |
 | `merged` | it was the same book twice and you've combined them |
+
+A `missing` flag looks after itself: each time `review` runs it drops the fields you've filled
+in since, and closes the flag as `filled` once none are left (or the book was removed).
 
 Closing a flag only records your answer; it changes no book. To merge two books, do it first:
 copy any missing details onto the one you keep, then `--copies 2` if you really own two, or
@@ -513,12 +567,25 @@ look at them first. Use `--out FOLDER` to write them somewhere else.
 - **Download:** friends can download the list as a CSV from the bottom of the page.
 - **Search:** the search box works like `bookshelf search`, and takes an ISBN or a stored UPC
   too.
+- **Series:** a series you own two or more of (or one you've recorded a length for) is one
+  entry, with a numbered tile per volume: filled for ones you own, outlined for ones you don't,
+  and a dashed "…" after an ongoing series. Tap it to list the volumes; tap a volume for its
+  details. The tiles run to the length you set with `bookshelf series`, or else to the highest
+  volume you own.
+- **Product lines:** a line with two or more books is one entry in the A-to-Z list. Tapping it
+  shows only that line, as compact rows (tap a row for its details), with its series grouped
+  the same way. `‹ All books`, the `✕` on the line button or the phone's back button return to
+  the list where you were. The **Line** button next to the genres opens a list of every line to
+  jump to, with a box to find one. A book's line name, shown above its title, opens the line
+  too.
+- **Searching:** a series appears once among the results, opened, with the matching volumes
+  picked out. Typing a line's whole name ("dnd 3.5") offers the line first.
 - **Genres:** the buttons under the search box show every genre with its number of books, most
   used first.
   - Tap one to show only that genre; tap it again to show everything.
   - A search and a genre combine.
 - **Sharing:** both end up in the page's address, so you can share them as links:
-  `…/bookshelf/?q=shadowrun`, `…/bookshelf/?tag=Math` or
+  `…/bookshelf/?q=shadowrun`, `…/bookshelf/?tag=Math`, `…/bookshelf/?line=DND%203.5` or
   `…/bookshelf/?tag=Philosophy&q=badiou`.
 
 ## Open Library

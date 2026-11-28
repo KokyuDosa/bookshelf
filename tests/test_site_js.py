@@ -57,3 +57,17 @@ def test_search_js_matches_python(tmp_path):
         check=False,
     )
     assert run.returncode == 0, run.stderr or run.stdout
+
+
+@pytest.mark.skipif(NODE is None, reason="Node.js not installed")
+def test_site_grouping():
+    """Lines and series as one entry each, series tiles and volume labels (tests/js)."""
+    run = subprocess.run(
+        [NODE, str(PROJECT_ROOT / "tests" / "js" / "group.test.mjs")],
+        capture_output=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
+        check=False,
+    )
+    assert run.returncode == 0, run.stderr or run.stdout

@@ -147,14 +147,30 @@ def data_as_of(conn: sqlite3.Connection) -> str | None:
     return conn.execute("SELECT max(updated_at) FROM books").fetchone()[0]
 
 
+def public_series(conn: sqlite3.Connection, books: list[dict]) -> dict[str, dict]:
+    """Length and status of the series the public books are in, where you've recorded them:
+    {"Kaiju No. 8": {"volumes": 16, "status": "finished"}}. Series left unrecorded aren't listed;
+    the website then counts up to the highest volume shown."""
+    shown = {b["series"] for b in books if "series" in b}
+    out = {}
+    for name, volumes, status in conn.execute(
+        "SELECT name, volumes, status FROM series "
+        "WHERE volumes IS NOT NULL OR status IS NOT NULL ORDER BY name_key"
+    ):
+        if name in shown:
+            out[name] = {k: v for k, v in (("volumes", volumes), ("status", status)) if v}
+    return out
+
+
 def books_json(conn: sqlite3.Connection) -> str:
+    books = public_books(conn)
     payload = {
         "version": EXPORT_VERSION,
         "as_of": data_as_of(conn),
-        "count": None,
-        "books": public_books(conn),
+        "count": len(books),
+        "books": books,
+        "series": public_series(conn, books),
     }
-    payload["count"] = len(payload["books"])
     return json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":")) + "\n"
 
 

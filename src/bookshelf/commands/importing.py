@@ -5,7 +5,8 @@ import sys
 from contextlib import closing
 from pathlib import Path
 
-from bookshelf.db import connect
+from bookshelf.commands.common import open_db
+from bookshelf.content import recheck_missing_flags
 from bookshelf.importers.mapping import Mapping
 from bookshelf.importers.pipeline import format_report, import_file, load_corrections
 from bookshelf.paths import PROJECT_ROOT
@@ -45,7 +46,10 @@ def cmd_import(args: argparse.Namespace) -> int:
 
 
 def cmd_review(args: argparse.Namespace) -> int:
-    with closing(connect(args.db)) as conn:
+    conn = open_db(args.db)
+    if conn is None:
+        return 1
+    with closing(conn):
         if args.resolve:
             flag_id, resolution = args.resolve
             if resolution not in RESOLUTIONS or not flag_id.isdigit():
@@ -62,6 +66,10 @@ def cmd_review(args: argparse.Namespace) -> int:
                 f"Resolved flag {flag_id} as {resolution}." if done else f"No open flag {flag_id}."
             )
             return 0 if done else 1
+        with conn:
+            filled = recheck_missing_flags(conn)
+        if filled:
+            print(f"Closed {filled} 'missing' flag{'s' if filled > 1 else ''}: filled in since.")
         rows = conn.execute(
             "SELECT f.flag_id, b.title, pl.name AS line, s.name AS series, f.reason, f.details "
             "FROM review_flags f JOIN books b USING (book_id) LEFT JOIN series s USING (series_id) "
