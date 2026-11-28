@@ -8,6 +8,7 @@ import csv
 import io
 import json
 import sqlite3
+from collections.abc import Sequence
 from pathlib import Path
 
 from bookshelf.normalize import normalize_text
@@ -55,7 +56,7 @@ def search_key(
     series: str | None,
     volume: float | None,
     authors: list[str],
-    contents: list[str] = (),
+    contents: Sequence[str] = (),
 ) -> str:
     """The text a search matches against: normalised title, subtitle, line, series, "vol N",
     authors and a set's contents, so "happiness 7" and "happiness vol 7" both find volume 7,

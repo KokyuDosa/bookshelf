@@ -151,7 +151,8 @@ def get_or_create_author(conn: sqlite3.Connection, raw_name: str) -> int:
 def get_or_create_line(conn: sqlite3.Connection, name: str) -> int:
     key = title_key(name)
     conn.execute(
-        "INSERT INTO product_lines (name, name_key) VALUES (?, ?) ON CONFLICT (name_key) DO NOTHING",
+        "INSERT INTO product_lines (name, name_key) VALUES (?, ?) "
+        "ON CONFLICT (name_key) DO NOTHING",
         (" ".join(name.split()), key),
     )
     return conn.execute("SELECT line_id FROM product_lines WHERE name_key = ?", (key,)).fetchone()[

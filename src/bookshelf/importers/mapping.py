@@ -107,9 +107,10 @@ ROLE_WORDS = {
 
 
 def roman_to_int(text: str) -> int | None:
-    values = [ROMAN.get(c) for c in text.lower()]
-    if not values or None in values:
+    letters = text.lower()
+    if not letters or any(c not in ROMAN for c in letters):
         return None
+    values = [ROMAN[c] for c in letters]
     total = sum(
         -v if i + 1 < len(values) and v < values[i + 1] else v for i, v in enumerate(values)
     )

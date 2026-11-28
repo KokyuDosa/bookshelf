@@ -187,7 +187,7 @@ def _write_row(
         (m.source, mapped.key),
     ).fetchone()
 
-    flags = [(reason, details, None) for reason, details in mapped.flags]
+    flags: list[tuple[str, str, int | None]] = [(r, d, None) for r, d in mapped.flags]
     if known:  # seen before: the source is authoritative for what it supplies
         book_id, old_hash, old_raw_json = known
         if _unchanged(old_hash, old_raw_json, digest, raw, columns) and not remap:
@@ -223,7 +223,10 @@ def _write_row(
             book_id = add_book(conn, mapped.book)
             report.inserted += 1
             if candidates:
-                details = f"same line, series, volume, title, first author and year as book {candidates[0]}"
+                details = (
+                    "same line, series, volume, title, first author and year as book "
+                    f"{candidates[0]}"
+                )
                 flags.append(("possible_duplicate", details, candidates[0]))
         conn.execute(
             "INSERT INTO source_records (source, source_key, book_id, row_hash, raw_json, "

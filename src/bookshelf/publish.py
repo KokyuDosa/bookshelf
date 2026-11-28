@@ -75,7 +75,8 @@ def publish(
         say("Not published. The exported files are in site/data if you want to look.")
         return False
 
-    message = f"Update collection: {change['total']:,} books (+{change['added']} ~{change['changed']} -{change['removed']})"
+    counts = f"+{change['added']} ~{change['changed']} -{change['removed']}"
+    message = f"Update collection: {change['total']:,} books ({counts})"
     for args in (("add", "--", *DATA_FILES), ("commit", "-m", message, "--", *DATA_FILES)):
         step = _git(repo, *args)
         if step.returncode != 0:

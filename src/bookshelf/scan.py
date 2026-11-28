@@ -7,7 +7,7 @@ so nothing is lost if the window closes); `u` undoes the last thing saved.
 
 import datetime as dt
 import sqlite3
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 
 from bookshelf.catalog import Credit, NewBook, add_book, add_flag, find_by_natural_key
@@ -234,7 +234,9 @@ class Session:
         else:
             book.series_index = self._ask_volume()
 
-    def _save(self, book: NewBook, placeholder: bool = False, suggested: list[str] = ()) -> None:
+    def _save(
+        self, book: NewBook, placeholder: bool = False, suggested: Sequence[str] = ()
+    ) -> None:
         """placeholder: saved without details, hidden, with a needs_details review flag.
         suggested: genres matched from Open Library's subjects, added to the session's tags."""
         d = self.defaults
@@ -292,16 +294,18 @@ class Session:
         if suggested:
             self.say(f"    genres from Open Library: {', '.join(suggested)}")
         if duplicates:
+            same = duplicates[0]
             self.say(
-                f"{self.bell}  Careful: this looks like book #{duplicates[0]}. Type u if it's the same."
+                f"{self.bell}  Careful: this looks like book #{same}. Type u if it's the same."
             )
 
     def _already(self, row: sqlite3.Row) -> None:
         self.counts.already += 1
         self.last_seen = row["book_id"]
         copies = f"{row['copies']} {'copy' if row['copies'] == 1 else 'copies'}"
+        name = label(row["line"], row["series"], row["title"])
         self.say(
-            f"{self.bell}  Already have #{row['book_id']} {label(row['line'], row['series'], row['title'])} ({copies}). "
+            f"{self.bell}  Already have #{row['book_id']} {name} ({copies}). "
             "Type + if this is another copy."
         )
 

@@ -50,9 +50,8 @@ def _add(conn: sqlite3.Connection, args: argparse.Namespace) -> int:
                 conn.execute(
                     "UPDATE books SET copies = copies + 1 WHERE book_id = ?", (owned["book_id"],)
                 )
-                print(
-                    f"Counted another copy: you now have {copies_text(owned['copies'] + 1)} of {name}."
-                )
+                now = copies_text(owned["copies"] + 1)
+                print(f"Counted another copy: you now have {now} of {name}.")
             else:
                 print(f"Already in your collection: {name} ({copies_text(owned['copies'])}).")
                 print("Bought another? Run the same command with --another-copy.")

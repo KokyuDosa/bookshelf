@@ -2,6 +2,7 @@
 
 import sqlite3
 import tomllib
+from collections.abc import Sequence
 from pathlib import Path
 
 from bookshelf.normalize import genre_key, normalize_text
@@ -60,7 +61,7 @@ def load_aliases(path: Path = ALIASES_FILE) -> dict[str, str]:
 
 
 def matcher_for(
-    conn: sqlite3.Connection, extra: list[str] = (), path: Path = ALIASES_FILE
+    conn: sqlite3.Connection, extra: Sequence[str] = (), path: Path = ALIASES_FILE
 ) -> GenreMatcher:
     """Genres in use (a tag on at least one book), plus `extra` (a session's --tag values)."""
     used = [

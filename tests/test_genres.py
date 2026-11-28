@@ -141,7 +141,8 @@ def test_scan_series_reads_volumes_from_titles(db):
     s.run()
     assert rows(
         db,
-        "SELECT b.title, s.name, b.series_index, b.subtitle FROM books b JOIN series s USING (series_id) ORDER BY b.book_id",
+        "SELECT b.title, s.name, b.series_index, b.subtitle FROM books b "
+        "JOIN series s USING (series_id) ORDER BY b.book_id",
     ) == [
         ("Kaiju No. 8", "Kaiju No. 8", 1.0, None),
         ("Kaiju No. 8", "Kaiju No. 8", 2.0, None),
@@ -260,8 +261,9 @@ def test_add_suggests_genres(db_path, fake_ol, capsys):
     with closing(connect(db_path)) as conn:
         assert rows(
             conn,
-            "SELECT b.title, group_concat(t.name, ', ') FROM books b JOIN book_tags USING (book_id) "
-            "JOIN tags t USING (tag_id) WHERE b.book_id > 1 GROUP BY b.book_id ORDER BY b.book_id",
+            "SELECT b.title, group_concat(t.name, ', ') FROM books b "
+            "JOIN book_tags USING (book_id) JOIN tags t USING (tag_id) "
+            "WHERE b.book_id > 1 GROUP BY b.book_id ORDER BY b.book_id",
         ) == [("Anathem", "Science Fiction, Philosophy"), ("Kaiju No. 8, Vol. 1", "Manga")]
 
 

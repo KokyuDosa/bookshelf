@@ -69,11 +69,13 @@ def details(conn: sqlite3.Connection, book_id: int) -> dict:
         (book_id,),
     ).fetchall()
     tags = conn.execute(
-        "SELECT t.name FROM book_tags JOIN tags t USING (tag_id) WHERE book_id = ? ORDER BY t.name_key",
+        "SELECT t.name FROM book_tags JOIN tags t USING (tag_id) "
+        "WHERE book_id = ? ORDER BY t.name_key",
         (book_id,),
     ).fetchall()
     sources = conn.execute(
-        "SELECT source, source_key, first_seen_run, last_seen_run FROM source_records WHERE book_id = ?",
+        "SELECT source, source_key, first_seen_run, last_seen_run "
+        "FROM source_records WHERE book_id = ?",
         (book_id,),
     ).fetchall()
     flags = conn.execute(
@@ -229,9 +231,8 @@ def format_details(d: dict) -> str:
     lines.append(f"  {'changed':<17}{d['updated_at']}")
     lines.append(f"  {'natural key':<17}{d['keys']['natural_key']}")
     for s in d["sources"]:
-        lines.append(
-            f"  {'imported from':<17}{s['source']} item {s['source_key']} (import run {s['first_seen_run']})"
-        )
+        item = f"{s['source']} item {s['source_key']}"
+        lines.append(f"  {'imported from':<17}{item} (import run {s['first_seen_run']})")
     if d["flags"]:
         lines.append("\nReview flags")
         for f in d["flags"]:
@@ -479,10 +480,11 @@ def _edit_parts(conn: sqlite3.Connection, book_id: int, e: Edit) -> None:
 
 
 def changes(before: dict[str, str | None], after: dict[str, str | None]) -> list[str]:
+    def shown(value: object) -> object:
+        return value if value is not None else "(empty)"
+
     return [
-        f"  {k}: {before[k] if before[k] is not None else '(empty)'}  ->  {after[k] if after[k] is not None else '(empty)'}"
-        for k in before
-        if before[k] != after[k]
+        f"  {k}: {shown(before[k])}  ->  {shown(after[k])}" for k in before if before[k] != after[k]
     ]
 
 

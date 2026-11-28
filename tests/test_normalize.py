@@ -85,7 +85,11 @@ def test_natural_key_rejects_bad_years(year):
 
 # Property checks: thousands of random strings built from awkward characters.
 # (Hypothesis would do this more thoroughly; this needs no extra dependency.)
-AWKWARD = "aZ\u00e9 \u00c9 \u00df \ufb01 \u00bd \u216b \u0130 \u03c2 \u03a3 \u01c5 \u2019'\u2018\u02bc&.,;:-\u2013\u2014_/\\|()[]\t\n\u00a0\u200b0123456789 \u03a9 \u0436 \u66f8 \U0001f642 \u0301\u0308"
+AWKWARD = (
+    "aZ\u00e9 \u00c9 \u00df \ufb01 \u00bd \u216b \u0130 \u03c2 \u03a3 \u01c5 \u2019'\u2018\u02bc"
+    "&.,;:-\u2013\u2014_/\\|()[]\t\n\u00a0\u200b0123456789 "
+    "\u03a9 \u0436 \u66f8 \U0001f642 \u0301\u0308"
+)
 
 
 def random_strings(n=3000, seed=20261110):

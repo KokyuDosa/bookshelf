@@ -24,7 +24,8 @@ def test_name_variants_become_one_author(seeded):
     ).fetchone()
     assert rows[0] == 1
     credited = seeded.execute(
-        "SELECT count(*) FROM book_authors JOIN authors USING (author_id) WHERE match_key = 'tolkien j r r'"
+        "SELECT count(*) FROM book_authors JOIN authors USING (author_id) "
+        "WHERE match_key = 'tolkien j r r'"
     ).fetchone()
     assert credited[0] == 3
 

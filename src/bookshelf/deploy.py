@@ -13,6 +13,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 WORKFLOW = "pages.yml"
 TEXT = {"capture_output": True, "encoding": "utf-8", "errors": "replace"}
@@ -59,7 +60,7 @@ class DeployCheck:
 
     # ------------------------------------------------------------ gh calls
 
-    def _json(self, args: list[str]) -> object:
+    def _json(self, args: list[str]) -> Any:  # whatever gh printed as JSON
         done = self.gh(args)
         if done.returncode != 0:
             message = (done.stderr or done.stdout).strip().splitlines()
@@ -141,6 +142,8 @@ class DeployCheck:
 
     def rerun(self, outcome: Outcome) -> Outcome:
         """Re-run the failed jobs of a run (the deploy, usually) and wait again."""
+        if outcome.run_id is None:
+            return Outcome("unknown", note="there's no run to try again")
         try:
             attempt = int(self.view(outcome.run_id).get("attempt") or 1)
             done = self.gh(["run", "rerun", str(outcome.run_id), "--failed"])

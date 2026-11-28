@@ -17,7 +17,8 @@ def add_book(db, title="A Book", **cols):
 
 def add_author(db, key="tolkien j r r"):
     return db.execute(
-        "INSERT INTO authors (display_name, sort_name, match_key) VALUES ('J.R.R. Tolkien', 'Tolkien, J.R.R.', ?)",
+        "INSERT INTO authors (display_name, sort_name, match_key) "
+        "VALUES ('J.R.R. Tolkien', 'Tolkien, J.R.R.', ?)",
         (key,),
     ).lastrowid
 
@@ -170,7 +171,7 @@ def test_broken_migration_rolls_back(tmp_path):
         encoding="utf-8",
     )
     db = tmp_path / "t.db"
-    with pytest.raises(migrations.MigrationError, match="002_broken.sql"):
+    with pytest.raises(migrations.MigrationError, match=r"002_broken\.sql"):
         migrations.migrate(db, schema)
     conn = sqlite3.connect(db)
     assert conn.execute("PRAGMA user_version").fetchone()[0] == 1

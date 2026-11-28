@@ -54,7 +54,8 @@ def open_db(path: Path) -> sqlite3.Connection | None:
     if version < latest:
         conn.close()
         fail(
-            f"Your database is at schema version {version}; run 'bookshelf migrate' to reach {latest}."
+            f"Your database is at schema version {version}; "
+            f"run 'bookshelf migrate' to reach {latest}."
         )
         return None
     return conn
@@ -64,7 +65,7 @@ def copies_text(n: int) -> str:
     return f"{n} {'copy' if n == 1 else 'copies'}"
 
 
-def add_credit_options(p: argparse.ArgumentParser, verb: str) -> None:
+def add_credit_options(p: argparse.ArgumentParser | argparse._ArgumentGroup, verb: str) -> None:
     """--author, --editor, --translator, --illustrator: kept in the order you type them."""
     for flag, role in (
         ("--author", "author"),

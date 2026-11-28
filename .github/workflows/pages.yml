@@ -1,4 +1,5 @@
 # Test everything, then publish site/ to GitHub Pages.
+# Action versions are the Node 24 ones (GitHub retired Node 20 in September 2026).
 # One-time setup: repository Settings > Pages > Build and deployment > Source: GitHub Actions.
 name: Test and publish site
 
@@ -20,12 +21,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.14"
       - run: python -m pip install -e ".[dev]"
       - run: ruff check .
+      - run: ruff format --check .   # code formatted the way `ruff format` leaves it
+      - run: pyright                 # the type checker behind VS Code's Pylance
       - run: pytest -q   # includes the privacy check on site/data/books.json
 
   # The upload has its own job. When deploy-pages ran in the same job, it sometimes asked for
@@ -36,9 +39,9 @@ jobs:
     needs: test        # a failing test leaves the previous site live
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: actions/checkout@v5
+      - uses: actions/configure-pages@v6
+      - uses: actions/upload-pages-artifact@v4
         with:
           path: site
 
@@ -50,10 +53,10 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url || steps.retry.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
         continue-on-error: true   # a hiccup on GitHub's side gets one more try below
       - if: steps.deployment.outcome == 'failure'
         run: sleep 30
       - id: retry
         if: steps.deployment.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5

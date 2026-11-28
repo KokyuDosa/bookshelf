@@ -73,7 +73,7 @@ def test_ten_volumes_import_without_duplicate_flags(db_path, tmp_path):
 
 
 def test_the_same_volume_twice_is_still_flagged(db_path, tmp_path):
-    rows = manga_rows([3]) + [{**manga_rows([3])[0], "item_id": "OTHER"}]
+    rows = [*manga_rows([3]), {**manga_rows([3])[0], "item_id": "OTHER"}]
     report = import_file(
         db_path, write_export(tmp_path / "m.csv", rows, header=MANGA_HEADER), MAPPING
     )

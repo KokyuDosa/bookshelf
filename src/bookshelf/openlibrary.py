@@ -104,6 +104,8 @@ class OpenLibrary:
         if cached:
             return cached[0]
         delay = 2.0
+        status: int | None = None
+        body = "no attempts made"
         for attempt in range(1, self.attempts + 1):
             wait = self._last + self.interval - self.clock()
             if wait > 0:

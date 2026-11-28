@@ -9,7 +9,9 @@ requires-python = ">=3.12"
 dependencies = []
 
 [project.optional-dependencies]
-dev = ["pytest", "ruff"]
+# Minimum versions known to work; CI installs the newest. pyright is the checker behind
+# VS Code's Pylance, so the editor and CI agree about types.
+dev = ["pytest>=8", "ruff>=0.14", "pyright>=1.1.400"]
 
 [project.scripts]
 bookshelf = "bookshelf.cli:main"
@@ -23,3 +25,14 @@ testpaths = ["tests"]
 [tool.ruff]
 line-length = 100
 src = ["src", "tests"]
+
+[tool.ruff.lint]
+# pycodestyle, pyflakes, import order, newer-syntax upgrades, likely bugs (bugbear),
+# simplifications, comprehensions, misc. and Ruff's own rules.
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "C4", "PIE", "RUF"]
+# Typographic quotes and dashes in messages and docs are deliberate.
+ignore = ["RUF001", "RUF002", "RUF003"]
+
+[tool.pyright]
+include = ["src"]
+typeCheckingMode = "standard"   # the same level as your VS Code settings
