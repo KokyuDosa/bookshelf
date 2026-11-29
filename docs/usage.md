@@ -693,5 +693,6 @@ The commands live in `src\bookshelf\commands\`, one file per group: `add` (add, 
 | `edit #56` does nothing | `#` starts a PowerShell comment: write `edit 56` |
 | "Nothing to publish" | the website already shows this collection (it also offers to push commits left unpushed) |
 | The website hasn't changed after publishing | run `bookshelf publish --check`: it says whether the last deploy failed and can retry it. If it got through, reload; your phone may show the old page for a few minutes |
+| The website says "The page didn't start" | the browser mixed old and new files: press Ctrl+F5. Since 2026-11-28 each deploy gives the scripts new addresses, so this shouldn't recur |
 | "Couldn't check the deploy" | `gh` isn't logged in: run `gh auth login` |
 | A scanner types digits but nothing happens | it isn't sending Enter: turn on its Enter (CR) suffix |

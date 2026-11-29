@@ -208,6 +208,17 @@ footer a { color: var(--accent); }
   <span id="as-of"></span>
   <a href="data/books.csv" download="bookshelf.csv">Download the list (CSV)</a>
 </footer>
+<script>
+  // If the page's script can't start, say so instead of "Loading" forever.
+  addEventListener("error", e => {
+    if (!(e instanceof ErrorEvent) && e.target?.tagName !== "SCRIPT") return; // not a failed cover
+    const box = document.getElementById("status");
+    if (!box || !box.textContent.startsWith("Loading")) return;
+    box.className = "status miss";
+    box.innerHTML = "<strong>The page didn’t start</strong><span>Reload it (Ctrl+F5 on a computer). "
+      + "If it was just updated, try again in a few minutes.</span>";
+  }, true);
+</script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

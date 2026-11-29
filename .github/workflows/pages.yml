@@ -41,6 +41,9 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - uses: actions/configure-pages@v6
+      # New script addresses each deploy, so a browser never mixes a new app.js with an old
+      # saved search.js (that left the page stuck at "Loading", 2026-11-28).
+      - run: python3 src/bookshelf/stamp.py site
       - uses: actions/upload-pages-artifact@v4
         with:
           path: site
