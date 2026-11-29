@@ -67,7 +67,7 @@ bookshelf tags                         # your genres, with how many books each
     for "history" in titles, not every History book.
 - **`bookshelf tags`** lists your genres with their number of books, most used first
   (`--by-name` for A to Z). Removed books aren't counted.
-- The website's search box follows the same rules, and its genre buttons work like `--tag`.
+- The website's search box follows the same rules, and its Genre button works like `--tag`.
 
 ## Adding books
 
@@ -574,16 +574,18 @@ look at them first. Use `--out FOLDER` to write them somewhere else.
   volume you own.
 - **Product lines:** a line with two or more books is one entry in the A-to-Z list. Tapping it
   shows only that line, as compact rows (tap a row for its details), with its series grouped
-  the same way. `‹ All books`, the `✕` on the line button or the phone's back button return to
-  the list where you were. The **Line** button next to the genres opens a list of every line to
-  jump to, with a box to find one. A book's line name, shown above its title, opens the line
+  the same way. `‹ All books`, the `✕` beside "Line: …" or the phone's back button return to
+  the list where you were. The **Line** button next to Genre opens a list of every line to jump
+  to, with a box to find one. A book's line name, shown above its title, opens the line
   too.
 - **Searching:** a series appears once among the results, opened, with the matching volumes
-  picked out. Typing a line's whole name ("dnd 3.5") offers the line first.
-- **Genres:** the buttons under the search box show every genre with its number of books, most
-  used first.
-  - Tap one to show only that genre; tap it again to show everything.
-  - A search and a genre combine.
+  picked out. Typing the start of a genre's or a line's name ("manga", "sci", "dnd") offers
+  them above the books; tap one to choose it.
+- **Genres:** the **Genre** button under the search box opens a list of every genre, A to Z,
+  with its number of books and a box to find one. Once you choose one it reads "Genre: Manga";
+  tap it to choose another, or its ✕ to show every genre again. Inside a line, the list holds
+  only that line's genres.
+  - A search, a genre and a line combine.
 - **Sharing:** both end up in the page's address, so you can share them as links:
   `…/bookshelf/?q=shadowrun`, `…/bookshelf/?tag=Math`, `…/bookshelf/?line=DND%203.5` or
   `…/bookshelf/?tag=Philosophy&q=badiou`.

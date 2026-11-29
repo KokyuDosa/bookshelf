@@ -312,3 +312,28 @@ export function volumeLabel(b, seriesName) {
   const title = b.subtitle && rest ? `${rest}: ${b.subtitle}` : rest || b.subtitle || "";
   return title ? `Vol. ${n} · ${title}` : `Vol. ${n}`;
 }
+
+// Genres for the picker: name and count, A to Z.
+export function genreChoices(books) {
+  const counts = new Map();
+  for (const b of books) for (const t of b.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
+  return [...counts].map(([name, count]) => ({ name, count, heading: null }))
+    .sort((a, b) => sortKey(a.name).localeCompare(sortKey(b.name)));
+}
+
+// The choices whose name has a word starting with what was typed ("sci" finds Science Fiction,
+// "fic" too), best first: a whole-name match, then a name that starts with it. Searches offer
+// at most `limit` of them, and only once `min` letters are typed.
+export function matchingNames(choices, typed, { min = 3, limit = 3 } = {}) {
+  const t = normalizeText(typed);
+  if (t.length < min) return [];
+  const rank = c => {
+    const n = normalizeText(c.name);
+    if (n === t) return 0;
+    if (n.startsWith(t)) return 1;
+    const words = n.split(" ");
+    return words.some((_, i) => words.slice(i).join(" ").startsWith(t)) ? 2 : -1;
+  };
+  return choices.map(c => [rank(c), c]).filter(([r]) => r >= 0)
+    .sort((a, b) => a[0] - b[0]).slice(0, limit).map(([, c]) => c);
+}

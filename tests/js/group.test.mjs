@@ -2,8 +2,8 @@
 // Run by tests/test_site_js.py; exits non-zero on the first failure.
 import assert from "node:assert/strict";
 import {
-  compareBooks, groupEntries, groupResults, lineChoices, lineSummary, prepare, search, seriesTiles,
-  volumeLabel,
+  compareBooks, genreChoices, groupEntries, groupResults, lineChoices, lineSummary, matchingNames,
+  prepare, search, seriesTiles, volumeLabel,
 } from "../../site/search.js";
 
 const book = (id, title, extra = {}) => ({ id, title, key: title.toLowerCase(), copies: 1, ...extra });
@@ -84,5 +84,17 @@ assert.equal(label("Fiendish Codex II: Tyrants of the Nine Hells", "Fiendish Cod
 assert.equal(label("Happiness", "Happiness", 10), "Vol. 10");
 assert.equal(label("Burnt Offerings", "Rise of the Runelords", 2), "Vol. 2 · Burnt Offerings");
 assert.equal(label("Kaiju No. 80", "Kaiju No. 8", 3), "Vol. 3 · Kaiju No. 80");
+
+// genres for the picker, and what a search offers
+const genres = genreChoices([
+  { tags: ["Science Fiction", "Manga"] }, { tags: ["Science"] }, { tags: ["Manga"] }, {},
+]);
+assert.deepEqual(genres.map(g => [g.name, g.count]), [["Manga", 2], ["Science", 1], ["Science Fiction", 1]]);
+assert.deepEqual(matchingNames(genres, "manga").map(g => g.name), ["Manga"]);
+assert.deepEqual(matchingNames(genres, "sci").map(g => g.name), ["Science", "Science Fiction"]);
+assert.deepEqual(matchingNames(genres, "fic").map(g => g.name), ["Science Fiction"]); // a later word
+assert.deepEqual(matchingNames(genres, "sc"), []); // too short to offer in a search
+assert.deepEqual(matchingNames(genres, "s", { min: 1, limit: Infinity }).length, 2);
+assert.deepEqual(matchingNames(genres, "xyz"), []);
 
 console.log("ok");

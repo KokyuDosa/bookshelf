@@ -1,6 +1,6 @@
 import {
-  compareBooks, groupEntries, groupResults, lineChoices, lineSummary, normalizeText, prepare,
-  search, seriesTiles, volumeLabel,
+  compareBooks, genreChoices, groupEntries, groupResults, lineChoices, lineSummary, matchingNames,
+  normalizeText, prepare, search, seriesTiles, volumeLabel,
 } from "./search.js";
 
 const PAGE_SIZE = 60; // entries; a series or a line counts as one
@@ -9,11 +9,11 @@ const input = $("#q");
 const statusBox = $("#status");
 const list = $("#results");
 const moreButton = $("#more");
-const tagBox = $("#tags");
-const lineButton = $("#line-button");
-const linePicker = $("#lines");
-const lineFind = $("#line-find");
-const lineList = $("#line-list");
+const filterBox = $("#filters");
+const picker = $("#picker");
+const pickerTitle = $("#picker-title");
+const pickerFind = $("#picker-find");
+const pickerList = $("#picker-list");
 
 let books = [];
 let seriesInfo = {}; // {"Kaiju No. 8": {volumes: 16, status: "finished"}}
@@ -216,6 +216,25 @@ function lineItem(entry) {
   return li;
 }
 
+// A genre offered in search results ("manga" finds the Manga genre): tap it to choose it.
+function genreItem(entry) {
+  const li = el("li", "entry line-entry genre-entry");
+  const head = button("lbtn");
+  const count = plural(entry.count, "book");
+  head.setAttribute("aria-label", `${entry.name}, genre, ${count}. Show only this genre`);
+  const body = el("span", "body");
+  body.append(el("span", "kind", "Genre"), el("span", "title", entry.name), el("span", "meta", count));
+  head.append(body, arrow());
+  head.addEventListener("click", () => {
+    activeTag = entry.name;
+    input.value = "";
+    run();
+    window.scrollTo(0, 0);
+  });
+  li.append(head);
+  return li;
+}
+
 function lineBanner(pool) {
   statusBox.className = "status line-view";
   const back = button("back", "‹ All books");
@@ -232,6 +251,7 @@ function lineBanner(pool) {
 
 function entryItem(entry) {
   if (entry.kind === "line") return lineItem(entry);
+  if (entry.kind === "genre") return genreItem(entry);
   if (entry.kind === "series") return seriesItem(entry, { compact: mode === "rows" });
   return mode === "rows" ? bookRow(entry.book, rowLabel(entry.book)) : bookItem(entry.book);
 }
@@ -268,6 +288,22 @@ function setStatus(kind, heading, detail) {
   if (detail) statusBox.append(el("span", null, detail));
 }
 
+// Typing a genre's or a line's name ("manga", "dnd") offers it above the books.
+function offersFor(query, pool) {
+  const offers = [];
+  if (!activeTag) {
+    for (const c of matchingNames(genreChoices(pool), query)) {
+      offers.push({ kind: "genre", key: `g:${c.name}`, name: c.name, count: c.count });
+    }
+  }
+  if (!activeLine) {
+    for (const c of matchingNames(lineChoices(pool), query)) {
+      offers.push({ kind: "line", key: `l:${c.name}`, name: c.name, books: pool.filter(b => b.line === c.name) });
+    }
+  }
+  return offers;
+}
+
 function inPool(b) {
   return (!activeTag || b.tags?.includes(activeTag)) && (!activeLine || b.line === activeLine);
 }
@@ -299,6 +335,9 @@ function run() {
   } else if (result.mode === "bad-isbn") {
     setStatus("miss", "That isn’t a valid ISBN", "The check digit doesn’t match. Check the number and try again.");
     render([]);
+  } else if (!result.results.length && result.mode === "text" && offersFor(query, pool).length) {
+    setStatus("count", null, `No book’s title, line, series or author matches “${query.trim()}”${where}. Did you mean:`);
+    render(offersFor(query, pool));
   } else if (!result.results.length) {
     const detail = result.mode === "isbn"
       ? `No book with ISBN ${result.isbn}${where}.`
@@ -318,15 +357,12 @@ function run() {
         autoOpened.push(e.key);
       }
     }
-    // typing a line's whole name offers the line itself first
-    const phrase = normalizeText(query);
-    const line = !activeLine && [...new Set(pool.map(b => b.line).filter(Boolean))].find(l => normalizeText(l) === phrase);
-    if (line) grouped.unshift({ kind: "line", key: `l:${line}`, name: line, books: pool.filter(b => b.line === line) });
+    grouped.unshift(...offersFor(query, pool));
     const n = result.results.length;
     setStatus("count", null, `${plural(n, "book")} match${n === 1 ? "es" : ""} “${query.trim()}”${where}`);
     render(grouped);
   }
-  updateLineButton();
+  updateFilters();
   saveAddress(query);
 }
 
@@ -383,89 +419,106 @@ function readAddress() {
 
 window.addEventListener("popstate", e => {
   readAddress();
-  pressTags();
   run();
   window.scrollTo(0, e.state?.scroll ?? 0);
 });
 
-// ---------------------------------------------------------------- genres
+// ---------------------------------------------------------------- genre and line: buttons and picker
+// Two buttons under the search box. Unset, each opens a list to choose from (with a box to find
+// one); set, it shows the choice ("Genre: Manga") with a ✕ beside it to clear it.
 
-function pressTags() {
-  for (const c of tagBox.querySelectorAll(".chip")) c.setAttribute("aria-pressed", String(c.dataset.tag === (activeTag ?? "")));
-}
+const FILTERS = {
+  genre: {
+    label: "Genre",
+    title: "Genres",
+    find: "Find a genre",
+    none: "No genre matches.",
+    current: () => activeTag,
+    // the genres among the books you'd see: in a line, only that line's
+    choices: () => genreChoices(books.filter(b => !activeLine || b.line === activeLine)),
+    choose: name => { activeTag = name; run(); },
+    clear: () => { activeTag = null; run(); },
+  },
+  line: {
+    label: "Line",
+    title: "Product lines",
+    find: "Find a line",
+    none: "No line matches.",
+    current: () => activeLine,
+    choices: () => lineChoices(books.filter(b => !activeTag || b.tags?.includes(activeTag))),
+    choose: name => openLine(name),
+    clear: () => closeLine(),
+  },
+};
+const available = { genre: false, line: false };
+let picking = "line";
 
-function buildTags() {
-  const counts = new Map();
-  for (const b of books) for (const t of b.tags || []) counts.set(t, (counts.get(t) || 0) + 1);
-  if (counts.size >= 2) {
-    // Every genre, most-used first; the row scrolls sideways on a phone.
-    const all = [...counts].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
-    const chip = (label, tag) => {
-      const b = button("chip", label);
-      b.dataset.tag = tag ?? "";
-      b.addEventListener("click", () => {
-        activeTag = activeTag === tag ? null : tag; // tapping the chosen genre again shows all
-        pressTags();
-        run();
-      });
-      return b;
-    };
-    tagBox.append(chip("All", null), ...all.map(([t, n]) => chip(`${t} ${n}`, t)));
-    tagBox.hidden = false;
+function updateFilters() {
+  filterBox.replaceChildren();
+  for (const [kind, f] of Object.entries(FILTERS)) {
+    if (!available[kind]) continue;
+    const value = f.current();
+    const pill = el("span", `pill${value ? " set" : ""}`);
+    const main = button("fbtn");
+    if (value) {
+      main.append(el("span", "fl", `${f.label}: ${value}`));
+      main.setAttribute("aria-label", `${f.label}: ${value}. Choose another`);
+    } else {
+      main.append(el("span", "fl", f.label), el("span", "caret", "▾"));
+      main.setAttribute("aria-label", `Choose a ${f.label.toLowerCase()}`);
+    }
+    main.setAttribute("aria-haspopup", "dialog");
+    main.addEventListener("click", () => openPicker(kind));
+    pill.append(main);
+    if (value) {
+      const x = button("fx", "✕");
+      x.setAttribute("aria-label", `Clear ${f.label.toLowerCase()} ${value}`);
+      x.addEventListener("click", () => f.clear());
+      pill.append(x);
+    }
+    filterBox.append(pill);
   }
-  pressTags();
-  tagBox.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: "center", block: "nearest" });
-}
-
-// ---------------------------------------------------------------- lines: the button and picker
-
-function updateLineButton() {
-  lineButton.classList.toggle("set", !!activeLine);
-  lineButton.replaceChildren();
-  if (activeLine) {
-    lineButton.append(el("span", null, `Line: ${activeLine}`), el("span", "x", "✕"));
-    lineButton.setAttribute("aria-label", `Line: ${activeLine}. Show all books`);
-  } else {
-    lineButton.append(el("span", null, "Line"), el("span", "caret", "▾"));
-    lineButton.setAttribute("aria-label", "Choose a product line");
-  }
+  filterBox.hidden = !filterBox.children.length;
 }
 
 function fillPicker() {
-  const pool = books.filter(b => !activeTag || b.tags?.includes(activeTag));
-  const find = normalizeText(lineFind.value);
-  lineList.replaceChildren();
+  const f = FILTERS[picking];
+  const find = pickerFind.value;
+  const choices = find.trim() ? matchingNames(f.choices(), find, { min: 1, limit: Infinity }) : f.choices();
+  pickerList.replaceChildren();
   let family = null;
-  for (const c of lineChoices(pool)) {
-    if (find && !normalizeText(c.name).split(" ").some((w, i, ws) => ws.slice(i).join(" ").startsWith(find))) continue;
+  for (const c of choices) {
     if (c.heading) family = c.heading;
-    else if (!c.name.startsWith(`${family} `)) family = null;
-    if (c.heading && !find) lineList.append(el("li", "fam", c.heading));
+    else if (!family || !c.name.startsWith(`${family} `)) family = null;
+    if (c.heading && !find.trim()) pickerList.append(el("li", "fam", c.heading));
     const li = el("li");
-    const pick = button(`opt${family && !find ? " in-fam" : ""}${c.name === activeLine ? " on" : ""}`);
+    const pick = button(`opt${family && !find.trim() ? " in-fam" : ""}${c.name === f.current() ? " on" : ""}`);
     pick.append(el("span", null, c.name), el("span", "n", String(c.count)));
     pick.addEventListener("click", () => {
-      linePicker.close();
-      if (c.name !== activeLine) openLine(c.name);
+      picker.close();
+      if (c.name !== f.current()) f.choose(c.name);
     });
     li.append(pick);
-    lineList.append(li);
+    pickerList.append(li);
   }
-  if (!lineList.children.length) lineList.append(el("li", "none", "No line matches."));
+  if (!pickerList.children.length) pickerList.append(el("li", "none", f.none));
 }
 
-lineButton.addEventListener("click", () => {
-  if (activeLine) {
-    closeLine();
-    return;
-  }
-  lineFind.value = "";
+function openPicker(kind) {
+  picking = kind;
+  const f = FILTERS[kind];
+  pickerTitle.textContent = f.title;
+  pickerFind.placeholder = f.find;
+  pickerFind.setAttribute("aria-label", f.find);
+  pickerFind.value = "";
   fillPicker();
-  linePicker.showModal();
-});
-lineFind.addEventListener("input", fillPicker);
-linePicker.addEventListener("click", e => { if (e.target === linePicker) linePicker.close(); }); // the dimmed backdrop
-$("#lines-done").addEventListener("click", () => linePicker.close());
+  picker.showModal();
+  pickerList.querySelector(".on")?.scrollIntoView({ block: "center" });
+}
+
+pickerFind.addEventListener("input", fillPicker);
+picker.addEventListener("click", e => { if (e.target === picker) picker.close(); }); // the dimmed backdrop
+$("#picker-done").addEventListener("click", () => picker.close());
 
 // ---------------------------------------------------------------- start
 
@@ -492,8 +545,8 @@ async function load() {
     seriesInfo = data.series || {};
     footer(data);
     readAddress();
-    buildTags();
-    lineButton.hidden = !books.some(b => b.line);
+    available.genre = books.some(b => b.tags?.length);
+    available.line = books.some(b => b.line);
     run();
   } catch {
     setStatus("miss", "Couldn’t load the book list", "Check your connection and reload the page.");
