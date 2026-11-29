@@ -572,12 +572,13 @@ look at them first. Use `--out FOLDER` to write them somewhere else.
   and a dashed "…" after an ongoing series. Tap it to list the volumes; tap a volume for its
   details. The tiles run to the length you set with `bookshelf series`, or else to the highest
   volume you own.
-- **Product lines:** a line with two or more books is one entry in the A-to-Z list. Tapping it
-  shows only that line, as compact rows (tap a row for its details), with its series grouped
-  the same way. `‹ All books`, the `✕` beside "Line: …" or the phone's back button return to
-  the list where you were. The **Line** button next to Genre opens a list of every line to jump
-  to, with a box to find one. A book's line name, shown above its title, opens the line
-  too.
+- **Product lines:** a line with two or more books is one entry in the A-to-Z list. Tap it to
+  open its books underneath as compact rows, with its series grouped the same way; tap a row for
+  its details. Each row says what it is: "Single book", "Set · 3 parts" (with stacked covers),
+  "Vol. 2 of …", or for a series of several, "Series · 2 of 5". "Show only DND 3.5 ›" under the
+  rows, the **Line** button next to Genre (a list of every line, with a box to find one) or a
+  book's line name above its title shows only that line; `‹ All books`, the `✕` beside
+  "Line: …" or the phone's back button return to the list where you were.
 - **Searching:** a series appears once among the results, opened, with the matching volumes
   picked out. Typing the start of a genre's or a line's name ("manga", "sci", "dnd") offers
   them above the books; tap one to choose it.

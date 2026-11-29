@@ -92,7 +92,7 @@ const arrow = () => {
 
 // ---------------------------------------------------------------- one book
 
-function bookBody(b, { showLine = true, showTitle = true } = {}) {
+function bookBody(b, { showLine = true, showTitle = true, withPublisher = false } = {}) {
   const body = el("div", "body");
   if (b.line && showLine) {
     const line = button("line", b.line); // product line, e.g. "DND 3.5": tap to see only it
@@ -116,7 +116,7 @@ function bookBody(b, { showLine = true, showTitle = true } = {}) {
   }
   if (b.authors) body.append(el("p", "authors", b.authors.join(", ")));
   const meta = [b.edition && editionLabel(b.edition), b.format, b.year].filter(Boolean);
-  if (b.publisher && mode === "rows") meta.unshift(b.publisher);
+  if (b.publisher && withPublisher) meta.unshift(b.publisher);
   if (meta.length || b.copies > 1) {
     const line = el("p", "meta", meta.join(" · "));
     if (b.copies > 1) line.append(el("span", "copies", `${b.copies} copies`));
@@ -132,19 +132,33 @@ function bookItem(b) {
   return li;
 }
 
-// A compact row (inside a line, or a series' volumes): tap it for the whole card.
-function bookRow(b, label, hit = false) {
-  const li = el("li", `row-item${hit ? " hit" : ""}`);
+// What a row in a line is, said under its title: "Single book", "Set · 3 parts",
+// "Vol. 2 of Rise of the Runelords". (A series of several is its own row: "Series · 2 of 5".)
+function kindOf(b) {
+  let text = "Single book";
+  if (b.contents?.length) text = `Set · ${plural(b.contents.length, "part")}`;
+  else if (b.series) text = b.volume == null ? `In ${b.series}` : `Vol. ${b.volume} of ${b.series}`;
+  return b.copies > 1 ? `${text} · ${b.copies} copies` : text;
+}
+
+// A compact row (inside a line, or a series' volumes): tap it for the whole card. A set shows
+// its cover stacked, like a series, so it reads as more than one thing.
+function bookRow(b, label, { hit = false, kind = null } = {}) {
+  const li = el("li", `row-item${hit ? " hit" : ""}${b.contents?.length ? " set" : ""}`);
   const key = `r:${b.id}`;
   const isOpen = open.has(key);
   const row = button("row");
   row.setAttribute("aria-expanded", String(isOpen));
-  row.append(cover(b, "mini"), el("span", "rt", label), el("span", "ry", b.year ? String(b.year) : ""));
-  row.addEventListener("click", () => toggle(key, li, () => bookRow(b, label, hit)));
+  const pic = b.contents?.length ? fan(Array(Math.min(b.contents.length, 3)).fill(b), "mstack") : cover(b, "mini");
+  const text = el("span", "rbody");
+  text.append(el("span", "rt", label));
+  if (kind) text.append(el("span", `rk${b.contents?.length ? " is-set" : ""}`, kind));
+  row.append(pic, text, el("span", "ry", b.year ? String(b.year) : ""));
+  row.addEventListener("click", () => toggle(key, li, () => bookRow(b, label, { hit, kind })));
   li.append(row);
   if (isOpen) {
     const card = el("div", "card");
-    card.append(bookBody(b, { showLine: false, showTitle: false })); // the row shows the title
+    card.append(bookBody(b, { showLine: false, showTitle: false, withPublisher: true })); // the row shows the title
     li.append(card);
   }
   return li;
@@ -181,6 +195,7 @@ function seriesItem(entry, { compact = false } = {}) {
   if (summary.unnumbered) have.append(el("span", "state", ` · +${summary.unnumbered} without a number`));
   const body = el("span", "body");
   if (compact) {
+    have.prepend("Series · ");
     body.append(el("span", "rt", entry.name), have);
     head.append(fan(entry.books, "mstack"), body, chevron());
   } else {
@@ -195,7 +210,10 @@ function seriesItem(entry, { compact = false } = {}) {
   li.append(head, tilesFor(entry, summary));
   if (isOpen) {
     const vols = el("ul", "vols");
-    for (const b of entry.books) vols.append(bookRow(b, volumeLabel(b, entry.name), entry.hits?.has(b.id)));
+    for (const b of entry.books) {
+      const kind = b.contents?.length ? kindOf(b) : b.copies > 1 ? `${b.copies} copies` : null;
+      vols.append(bookRow(b, volumeLabel(b, entry.name), { hit: entry.hits?.has(b.id), kind }));
+    }
     li.append(vols);
   }
   return li;
@@ -203,16 +221,27 @@ function seriesItem(entry, { compact = false } = {}) {
 
 // ---------------------------------------------------------------- a line
 
+// A line in the list: tap it to open its books underneath, as compact rows with its series
+// grouped. "Show only this line" at the bottom chooses it as the Line filter.
 function lineItem(entry) {
   const li = el("li", "entry line-entry");
+  const isOpen = open.has(entry.key);
   const head = button("lbtn");
+  head.setAttribute("aria-expanded", String(isOpen));
   const summary = lineSummary(entry.books);
-  head.setAttribute("aria-label", `${entry.name}, product line, ${summary}. Show only this line`);
   const body = el("span", "body");
   body.append(el("span", "kind", "Product line"), el("span", "title", entry.name), el("span", "meta", summary));
-  head.append(fan(entry.books), body, arrow());
-  head.addEventListener("click", () => openLine(entry.name));
+  head.append(fan(entry.books), body, chevron());
+  head.addEventListener("click", () => toggle(entry.key, li, () => lineItem(entry)));
   li.append(head);
+  if (isOpen) {
+    const rows = el("ul", "line-rows");
+    const sorted = [...entry.books].sort(compareBooks);
+    for (const e of groupEntries(sorted, { collapseLines: false, series: seriesInfo })) rows.append(compactItem(e));
+    const only = button("only", `Show only ${entry.name} ›`);
+    only.addEventListener("click", () => openLine(entry.name));
+    li.append(rows, only);
+  }
   return li;
 }
 
@@ -249,11 +278,18 @@ function lineBanner(pool) {
 
 // ---------------------------------------------------------------- the list
 
+// A series or book as a compact row, as inside a line.
+function compactItem(entry) {
+  if (entry.kind === "series") return seriesItem(entry, { compact: true });
+  return bookRow(entry.book, rowLabel(entry.book), { kind: kindOf(entry.book) });
+}
+
 function entryItem(entry) {
   if (entry.kind === "line") return lineItem(entry);
   if (entry.kind === "genre") return genreItem(entry);
-  if (entry.kind === "series") return seriesItem(entry, { compact: mode === "rows" });
-  return mode === "rows" ? bookRow(entry.book, rowLabel(entry.book)) : bookItem(entry.book);
+  if (mode === "rows") return compactItem(entry);
+  if (entry.kind === "series") return seriesItem(entry);
+  return bookItem(entry.book);
 }
 
 // Open or close one series or row, redrawing just that item and keeping the focus on it.
